@@ -1,0 +1,7 @@
+# Stock HyperOS 4 config files this tree needs but does not build.
+# They live in /product on stock, which LineageOS replaces.
+# Import with: scripts/import_stock_configs.sh <unpacked stock product dir>
+
+# Display: brightness-to-nits maps, HBM and light sensors (front = ...243, rear = ...244)
+product/etc/displayconfig/display_id_4630946245184196243.xml
+product/etc/displayconfig/display_id_4630946245184196244.xml

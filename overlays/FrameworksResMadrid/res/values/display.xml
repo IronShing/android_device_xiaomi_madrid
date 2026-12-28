@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Values from stock HyperOS 4 DevicesAndroidOverlay (madrid).
+         Front panel 1208x2624 (DSI-1, port 147), rear panel 596x976 (DSI-2, port 148). -->
+
+    <!-- Front camera punch hole, centred, as tall as the status bar. -->
+    <string name="config_mainBuiltInDisplayCutout" translatable="false">M 0,0 H -34 V 144 H 34 V 0 H 0 Z</string>
+
+    <!-- Rear display: the area beside the camera island. -->
+    <string name="config_secondaryBuiltInDisplayCutout" translatable="false">M -488,0 L -488,596 L -192,596 L -192,0 Z @bind_left_cutout</string>
+</resources>

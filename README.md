@@ -36,6 +36,11 @@ source build/envsetup.sh
 lunch lineage_madrid-cp2a-userdebug
 m systemimage systemextimage productimage
 ```
+Before building, import the stock config files this tree needs (the two display brightness configs).
+Xiaomi's files are not kept in this repository:
+```
+bash device/xiaomi/madrid/scripts/import_stock_configs.sh <unpacked stock product partition>
+```
 Then repack `super` with `scripts/build_super.sh` (`lpmake`): our system/system_ext/product plus the stock partitions from the
 official fastboot ROM (`madrid_images_OS4.0.24.0.XEOCNXM_20261009.0000.00_17.0_cn_14998967e9.tgz`).
 Virtual A/B, 3 metadata slots, group `qti_dynamic_partitions` 18779996160 bytes, super 18790481920 bytes.
@@ -43,6 +48,8 @@ Virtual A/B, 3 metadata slots, group `qti_dynamic_partitions` 18779996160 bytes,
 ## Roadmap
 - [x] Stock firmware survey, tree skeleton, system-side build
 - [ ] Offline vendor sepolicy CIL validation against our system policy
+- [x] Screen settings from stock: cutouts, corner radii, auto-brightness curve, brightness configs for both panels,
+      rear touch orientation (built, not checked on hardware)
 - [ ] First boot on hardware
 - [ ] Display: stock composer3 is V5, LOS caf sm8850 display is V4
 - [ ] Xiaomi features: touchfeature, displayfeature, fingerprint (Goodix udfps + FPC), rear display, haptics

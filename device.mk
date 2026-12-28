@@ -39,6 +39,18 @@ PRODUCT_USE_DYNAMIC_PARTITIONS := true
 PRODUCT_PACKAGES += \
     fastbootd
 
+# Overlays (in /product: this tree does not build vendor or odm)
+PRODUCT_PACKAGES += \
+    FrameworksResMadrid \
+    SystemUIResMadrid
+
+# Rear display touch orientation
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/idc/Xiaomi_Touch_Input_1.idc:$(TARGET_COPY_OUT_PRODUCT)/usr/idc/Xiaomi_Touch_Input_1.idc
+
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)
+
+# Stock config files that live in /product (scripts/import_stock_configs.sh)
+$(call inherit-product-if-exists, vendor/xiaomi/madrid/madrid-vendor.mk)
