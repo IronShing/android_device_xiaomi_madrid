@@ -32,8 +32,7 @@ sender; the text only if switched on; the lock screen's privacy settings are fol
 
 ## Known issues and limits
 - Not tested: 5G, NFC, overnight battery drain, stock recovery with the patched `vendor_boot`.
-- Written but not yet tried by hand: the face-down message on the rear screen, and the viewfinder
-  pausing while a keyboard is shown.
+- Written but not yet tried by hand: the viewfinder pausing while a keyboard is shown.
 - aptX Adaptive is not offered (the codec is dropped; see `patches/packages_modules_Bluetooth`).
 - A Bluetooth connect started from the phone after re-pairing is unconfirmed.
 - The LineageOS Updater app is present, but there are no OTA updates.
