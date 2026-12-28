@@ -3,19 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// One request a connection, one line:
-//   "list"                       -> the output of `getevent -pl`
-//   "read /dev/input/eventN"     -> the output of `getevent /dev/input/eventN`, until hung up
-// Nothing else is run, and no other path is opened.
+// One request a connection, the line "read": the output of `getevent` on the rear touch panel,
+// until the client hangs up. The panel is found here, by its name; the client names nothing,
+// and no other input device is ever opened for it.
 
 #define LOG_TAG "madrid_rear_input"
 
 #include <android-base/logging.h>
 #include <cutils/sockets.h>
 
+#include <dirent.h>
+#include <fcntl.h>
+#include <linux/input.h>
 #include <poll.h>
 #include <signal.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -24,13 +27,28 @@
 
 static const char kGetevent[] = "/system/bin/getevent";
 
-static bool validDevice(const std::string& path) {
-    static const std::string prefix = "/dev/input/event";
-    if (path.compare(0, prefix.size(), prefix) != 0) return false;
-    const std::string n = path.substr(prefix.size());
-    if (n.empty() || n.size() > 3) return false;
-    for (char c : n) if (c < '0' || c > '9') return false;
-    return true;
+// The rear panel's touch device. Event numbers move between boots; the name does not.
+static const char kRearTouchName[] = "Xiaomi_Touch_Input_1";
+
+static std::string findRearTouch() {
+    DIR* dir = opendir("/dev/input");
+    if (dir == nullptr) return "";
+    std::string found;
+    while (struct dirent* e = readdir(dir)) {
+        if (strncmp(e->d_name, "event", 5) != 0) continue;
+        const std::string path = std::string("/dev/input/") + e->d_name;
+        const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+        if (fd < 0) continue;
+        char name[80] = {};
+        const bool ok = ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name) >= 0;
+        close(fd);
+        if (ok && strcmp(name, kRearTouchName) == 0) {
+            found = path;
+            break;
+        }
+    }
+    closedir(dir);
+    return found;
 }
 
 static std::string readLine(int fd) {
@@ -48,22 +66,16 @@ static std::string readLine(int fd) {
 
 // Runs in the child of one connection.
 static void serve(int fd) {
-    const std::string request = readLine(fd);
-    const bool list = request == "list";
-    std::string device;
-    if (!list) {
-        if (request.compare(0, 5, "read ") != 0) _exit(2);
-        device = request.substr(5);
-        if (!validDevice(device)) _exit(2);
-    }
+    if (readLine(fd) != "read") _exit(2);
+    const std::string device = findRearTouch();
+    if (device.empty()) _exit(4);
     const pid_t tool = fork();
     if (tool < 0) _exit(3);
     if (tool == 0) {
         dup2(fd, STDOUT_FILENO);
         dup2(fd, STDERR_FILENO);
         close(fd);
-        if (list) execl(kGetevent, "getevent", "-pl", (char*)nullptr);
-        else execl(kGetevent, "getevent", device.c_str(), (char*)nullptr);
+        execl(kGetevent, "getevent", device.c_str(), (char*)nullptr);
         _exit(127);
     }
     // getevent blocks in poll() on the device and would not notice the client going while no

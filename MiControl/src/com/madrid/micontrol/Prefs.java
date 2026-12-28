@@ -30,7 +30,7 @@ final class Prefs {
     }
 
     /**
-     * Everything on, except showing what a notification says (the back faces other people) and
+     * Everything on, except showing what a message says (the back faces other people) and
      * lighting the back with the front (the owner, 2026-12-27: off until a double tap or a photo).
      */
     static boolean defaultOf(String key) {

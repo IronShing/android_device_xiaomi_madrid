@@ -20,6 +20,11 @@ public class MiApp extends Application {
             Log.e(TAG, "notification access not granted", t);
         }
         try {
+            LogCapture.start(this);
+        } catch (Throwable t) {
+            Log.e(TAG, "log capture not started", t);
+        }
+        try {
             RearScreen.start(this);
         } catch (Throwable t) {
             // Never take the process down at start: a persistent app that crashes in a loop

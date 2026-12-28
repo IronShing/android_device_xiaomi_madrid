@@ -3,9 +3,10 @@
     package="com.madrid.micontrol"
     android:sharedUserId="android.uid.system">
 
-    <!-- Every permission below is "normal" or plain "signature": the platform certificate grants
-         it. None is signature|privileged-only, so no privapp-permissions entry is needed (a missing
-         entry there stops the boot). -->
+    <!-- The platform certificate grants the signature permissions. The two that are
+         signature|privileged (MEDIA_CONTENT_CONTROL, INTERACT_ACROSS_USERS) are also listed in
+         privapp-permissions-com.madrid.micontrol.xml: a privileged app with one missing there
+         stops the boot. Add a line there for every new privileged permission. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />

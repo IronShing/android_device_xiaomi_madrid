@@ -15,15 +15,14 @@ import java.nio.charset.StandardCharsets;
 /**
  * Double tap to wake on the rear screen. While that display is off the system delivers none of
  * its touches, so they are read raw: the init service madrid_rear_input runs getevent on the
- * rear touch panel and hands the lines over /dev/socket/rear_input (see rear/input/main.cpp).
+ * rear touch panel, which it finds itself, and hands the lines over /dev/socket/rear_input
+ * (see rear/input/main.cpp).
  * Read all the time the feature is on, not only while the display is off: starting the reader
  * when the display went off lost the taps of the first moments (2026-12-27).
  */
 final class RearTouchWake {
     private static final String TAG = "MiControlTouch";
     private static final String SOCKET = "rear_input";
-    /** The rear panel's touch device, by name: event numbers move between boots. */
-    private static final String DEVICE_NAME = "Xiaomi_Touch_Input_1";
     private static final long DOUBLE_TAP_MS = 400;
     /** Closer together than this is one touch bouncing or a second finger, not two taps. */
     private static final long BOUNCE_MS = 40;
@@ -71,34 +70,15 @@ final class RearTouchWake {
         return s;
     }
 
-    private String findDevice() throws java.io.IOException {
-        try (LocalSocket s = open("list");
-             BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream()))) {
-            String path = null;
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (line.startsWith("add device")) {
-                    int i = line.indexOf("/dev/input/event");
-                    path = i < 0 ? null : line.substring(i).trim();
-                } else if (path != null && line.contains("name:") && line.contains(DEVICE_NAME)) {
-                    return path;
-                }
-            }
-        }
-        return null;
-    }
-
     private void run() {
         long wait = 2000;
         while (mThread == Thread.currentThread()) {
             try {
-                String device = findDevice();
-                if (device == null) {
-                    Log.w(TAG, "no rear touch device");
-                } else {
-                    read(device);
-                    wait = 2000;
-                }
+                long started = SystemClock.uptimeMillis();
+                read();
+                // The reader hangs up at once when it finds no rear panel: back off then.
+                if (SystemClock.uptimeMillis() - started > 5000) wait = 2000;
+                else wait = Math.min(wait * 2, 60000);
             } catch (Exception e) {
                 if (mThread != Thread.currentThread()) return;
                 Log.w(TAG, "rear touch reader: " + e);
@@ -109,8 +89,8 @@ final class RearTouchWake {
     }
 
     /** getevent's lines are "type code value" in hex; a finger going down is a new tracking id. */
-    private void read(String device) throws java.io.IOException {
-        LocalSocket s = open("read " + device);
+    private void read() throws java.io.IOException {
+        LocalSocket s = open("read");
         mSocket = s;
         mLastDown = 0;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream()))) {

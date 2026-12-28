@@ -6,13 +6,10 @@ type madrid_rear_app, domain, coredomain;
 app_domain(madrid_rear_app)
 platform_app_domain(madrid_rear_app)
 
-# The touchscreens' raw events, from the reader below.
-unix_socket_connect(madrid_rear_app, madrid_rear_input, madrid_rear_input)
-
 # debug.madrid.rear_mirror: tells the panel a camera viewfinder is mirrored on the back.
 set_prop(madrid_rear_app, debug_prop)
 
-# The reader (rear/input): runs getevent for the service above, and for nobody else.
+# The reader (rear/input): runs getevent on the rear touch panel, which it finds by name.
 type madrid_rear_input, domain, coredomain;
 type madrid_rear_input_exec, exec_type, system_file_type, file_type;
 type madrid_rear_input_socket, file_type, coredomain_socket, mlstrustedobject;
@@ -24,5 +21,5 @@ allow madrid_rear_input input_device:dir r_dir_perms;
 allow madrid_rear_input input_device:chr_file r_file_perms;
 
 # Mi Control (com.madrid.micontrol, system uid) reads the rear panel's raw touches for double tap
-# to wake while that display is off.
+# to wake while that display is off. The reader serves that one panel only.
 unix_socket_connect(system_app, madrid_rear_input, madrid_rear_input)

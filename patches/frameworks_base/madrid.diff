@@ -1,3 +1,22 @@
+diff --git a/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml b/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml
+new file mode 100644
+index 000000000000..077111061554
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- madrid power menu "Capture log": Material Symbols "article", same 960 viewport/tint as the
++     other ic_*_round power-menu glyphs. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M280,680L520,680Q537,680 548.5,668.5Q560,657 560,640Q560,623 548.5,611.5Q537,600 520,600L280,600Q263,600 251.5,611.5Q240,623 240,640Q240,657 251.5,668.5Q263,680 280,680ZM280,520L680,520Q697,520 708.5,508.5Q720,497 720,480Q720,463 708.5,451.5Q697,440 680,440L280,440Q263,440 251.5,451.5Q240,463 240,480Q240,497 251.5,508.5Q263,520 280,520ZM280,360L680,360Q697,360 708.5,348.5Q720,337 720,320Q720,303 708.5,291.5Q697,280 680,280L280,280Q263,280 251.5,291.5Q240,303 240,320Q240,337 251.5,348.5Q263,360 280,360ZM200,840Q167,840 143.5,816.5Q120,793 120,760L120,200Q120,167 143.5,143.5Q167,120 200,120L760,120Q793,120 816.5,143.5Q840,167 840,200L840,760Q840,793 816.5,816.5Q793,840 760,840L200,840ZM200,760L760,760L760,200L200,200L200,760Z"/>
++</vector>
 diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
 index 140bb805af52..c22ada5384fe 100644
 --- a/packages/SystemUI/res/values/config.xml
@@ -10,6 +29,19 @@ index 140bb805af52..c22ada5384fe 100644
 +         the default one. False for devices whose second panel has a UI of its own. -->
 +    <bool name="config_keyguardOnSecondaryBuiltInDisplays">true</bool>
  </resources>
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index d025a3ff3a9d..35312febbc4a 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -242,6 +242,8 @@
+ 
+     <!-- Power menu item for taking a screenshot [CHAR LIMIT=20]-->
+     <string name="global_action_screenshot">Screenshot</string>
++    <!-- madrid power menu: save a log snapshot for bug reports (handled by Mi Control) [CHAR LIMIT=15] -->
++    <string name="global_action_capturelog">Capture log</string>
+     <!-- Message shown in power menu when Extend Unlock has been disabled [CHAR_LIMIT=NONE] -->
+     <string name="global_action_smart_lock_disabled">Extend Unlock disabled</string>
+ 
 diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java b/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
 index 443295e21cfc..be068217d979 100644
 --- a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
@@ -28,6 +60,151 @@ index 443295e21cfc..be068217d979 100644
          if ((mTmpDisplayInfo.flags & Display.FLAG_ALWAYS_UNLOCKED) != 0) {
              Log.i(TAG, "Do not show KeyguardPresentation on an unlocked display");
              return false;
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+index 26c5a40aad4a..e3270ff72469 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+@@ -598,11 +598,26 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+         }
+     }
+ 
++    /**
++     * madrid: "Capture log" is not one of the LineageOS power menu keys, so a stored user
++     * selection never contains it. Mi Control's own switch decides whether it is shown
++     * (CaptureLogAction.isAvailable); offer it whatever the stored list says.
++     */
++    private static String[] withCaptureLog(String[] actions) {
++        final String key = GlobalActionType.CAPTURELOG.getConfigKey();
++        for (String action : actions) {
++            if (key.equals(action)) return actions;
++        }
++        String[] out = java.util.Arrays.copyOf(actions, actions.length + 1);
++        out[actions.length] = key;
++        return out;
++    }
++
+     private String[] loadPowerMenuActions() {
+         try {
+             String[] actions = mLineageGlobalActions.getUserActionsArray();
+             if (actions != null) {
+-                return actions;
++                return withCaptureLog(actions);
+             }
+         } catch (RuntimeException e) {
+             Log.w(TAG, "Unable to load Lineage power menu actions", e);
+@@ -613,7 +628,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+         for (int i = 0; i < defaultActions.size(); i++) {
+             actions[i] = defaultActions.get(i).getConfigKey();
+         }
+-        return actions;
++        return withCaptureLog(actions);
+     }
+ 
+     /**
+@@ -877,6 +892,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+                         addIfShouldShowAction(tempActions, new LogoutAction());
+                     }
+                     break;
++                case CAPTURELOG:
++                    // Only when Mi Control, which does the work, is installed and its switch is on.
++                    if (CaptureLogAction.isAvailable(mContext)) {
++                        addIfShouldShowAction(tempActions, new CaptureLogAction());
++                    }
++                    break;
+                 case SYSTEM_UPDATE:
+                     addIfShouldShowAction(tempActions, new SystemUpdateAction());
+                     break;
+@@ -1355,6 +1376,58 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+ 
+     }
+ 
++    /**
++     * madrid "Capture log": hand off to Mi Control, which saves every log buffer to a file
++     * and posts a notification. SystemUI only sends the explicit, STATUS_BAR_SERVICE-protected
++     * broadcast after the dialog has gone away. Not offered while the device is locked.
++     */
++    class CaptureLogAction extends SinglePressAction {
++        static final String RMC_PACKAGE = "com.madrid.micontrol";
++        static final String ACTION_CAPTURE_LOG = "com.madrid.micontrol.action.CAPTURE_LOG";
++
++        static Intent intent() {
++            return new Intent(ACTION_CAPTURE_LOG).setPackage(RMC_PACKAGE)
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        }
++
++        /** Secure setting owned by Mi Control (its Logs switch); default on. */
++        static final String SETTING_ENABLED = "mi_powermenu_log";
++
++        static boolean isAvailable(Context context) {
++            if (Settings.Secure.getInt(context.getContentResolver(), SETTING_ENABLED, 1) == 0) {
++                return false;
++            }
++            try {
++                return context.getPackageManager().getApplicationInfo(RMC_PACKAGE, 0).enabled;
++            } catch (PackageManager.NameNotFoundException e) {
++                return false;
++            }
++        }
++
++        CaptureLogAction() {
++            super(com.android.systemui.res.R.drawable.ic_global_actions_capturelog,
++                    com.android.systemui.res.R.string.global_action_capturelog);
++        }
++
++        @Override
++        public void onPress() {
++            mHandler.postDelayed(() -> {
++                Log.i(TAG, "CaptureLogAction: requesting log capture");
++                mContext.sendBroadcast(intent());
++            }, mDialogPressDelay);
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return false;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return false;
++        }
++    }
++
+     @VisibleForTesting
+     class BugReportAction extends SinglePressAction implements LongPressAction {
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt b/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
+index 38aebd4709cf..62e33079ce04 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
+@@ -63,10 +63,11 @@ constructor(@param:Application private val context: Context) : GlobalActionsRepo
+             GlobalActionType.SCREENSHOT,
+             GlobalActionType.LOGOUT,
+             GlobalActionType.SYSTEM_UPDATE,
++            GlobalActionType.CAPTURELOG,
+         )
+ 
+     /** Actions not available when device is locked. */
+-    override val lockedDeviceStateBlockList: List<GlobalActionType> = listOf(GlobalActionType.LOCK)
++    override val lockedDeviceStateBlockList: List<GlobalActionType> = listOf(GlobalActionType.LOCK, GlobalActionType.CAPTURELOG)
+ 
+     companion object {
+         private const val TAG = "GlobalActionsRepositoryImpl"
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt b/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
+index 25069f330393..4f6a60ddc0a4 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
+@@ -34,7 +34,9 @@ enum class GlobalActionType(val configKey: String) {
+     SCREENSHOT("screenshot"),
+     SYSTEM_UPDATE("system_update"),
+     STANDBY("standby"),
+-    DEVICECONTROLS("devicecontrols");
++    DEVICECONTROLS("devicecontrols"),
++    // madrid: log snapshot handed to Mi Control (CaptureLogAction).
++    CAPTURELOG("capturelog");
+ 
+     companion object {
+         private val KEY_MAP = entries.associateBy { it.configKey }
 diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
 index 0256c33cee64..b0f399f223b7 100644
 --- a/services/core/java/com/android/server/BatteryService.java

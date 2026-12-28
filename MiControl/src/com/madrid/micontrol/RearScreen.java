@@ -137,9 +137,9 @@ final class RearScreen {
     }
 
     /** From the notification listener's thread. */
-    static void notificationsChanged(boolean posted) {
+    static void messagePosted(RearNotifications.Message m) {
         RearScreen self = sInstance;
-        if (self != null) self.mHandler.post(self::refreshNotifications);
+        if (self != null) self.mHandler.post(() -> self.onMessage(m));
     }
 
     static void settingsChanged() {
@@ -361,7 +361,7 @@ final class RearScreen {
         mTime = text(c, 54, Color.WHITE, true);
         mDate = text(c, 15, 0xFFB8B8B8, false);
         mNotifications = text(c, 14, 0xFFE0E0E0, false);
-        mNotifications.setMaxLines(3);
+        mNotifications.setMaxLines(4);
         mNotifications.setEllipsize(TextUtils.TruncateAt.END);
         mNotifications.setPadding(0, dp(c, 8), 0, 0);
         mMediaTitle = text(c, 14, 0xFFE0E0E0, false);
@@ -476,22 +476,154 @@ final class RearScreen {
         mDate.setText(date);
     }
 
-    private void refreshNotifications() {
-        if (mRoot == null) return;
-        if (!pref(Prefs.REAR_NOTIFICATIONS)) {
-            mNotifications.setVisibility(View.GONE);
+    // ---- messages: only face down, only uncovered ------------------------------------------
+
+    /** Lying on its front this long, and not turning over in a hand. */
+    private static final long FACE_DOWN_MS = 1000;
+    /** How long a message stays on the back. */
+    private static final long MESSAGE_MS = 8000;
+    /** Gravity along the screen's normal, m/s2: below the first the front faces the table. */
+    private static final float FACE_DOWN_Z = -7.5f, PICKED_UP_Z = -4f;
+
+    private RearNotifications.Message mPending;
+    private boolean mCheckingPose, mMessageShown;
+    private int mPoseSamples;
+    private boolean mPoseOk;
+    /** 0 unknown, 1 clear, 2 covered: the rear proximity sensor during a message. */
+    private int mBackState;
+    private PowerManager.WakeLock mMessageLock;
+
+    private final SensorEventListener mPoseListener = new SensorEventListener() {
+        @Override public void onSensorChanged(SensorEvent e) {
+            if (e.sensor.getType() == Sensor.TYPE_ACCELEROMETER) {
+                float z = e.values[2];
+                if (mCheckingPose) {
+                    mPoseSamples++;
+                    if (z > FACE_DOWN_Z) mPoseOk = false;
+                } else if (mMessageShown && z > PICKED_UP_Z) {
+                    endMessage("picked up");
+                }
+            } else {
+                boolean covered = e.values[0] < Math.max(e.sensor.getMaximumRange(), 1f) * 0.5f;
+                mBackState = covered ? 2 : 1;
+                if (mMessageShown && covered) endMessage("covered");
+            }
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+
+    /**
+     * A message lights the back only while the phone lies on its front with the back in the
+     * open. In use, in a hand, in a pocket or a bag, or when that cannot be told: nothing.
+     * The reason is logged, never the message.
+     */
+    private void onMessage(RearNotifications.Message m) {
+        if (mRoot == null || mRear == null) return;
+        String why = null;
+        if (!pref(Prefs.REAR_NOTIFICATIONS)) why = "switched off";
+        else if (mPreview.getVisibility() == View.VISIBLE) why = "viewfinder showing";
+        if (why != null) {
+            Log.i(TAG, "message not shown: " + why);
             return;
         }
-        boolean withText = pref(Prefs.REAR_NOTIFICATION_TEXT);
-        List<RearNotifications.Line> lines = RearNotifications.lines(mContext, 3);
-        StringBuilder sb = new StringBuilder();
-        for (RearNotifications.Line l : lines) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(l.app);
-            if (withText && !l.title.isEmpty()) sb.append(": ").append(l.title);
+        mPending = m;
+        if (mMessageShown) {
+            // Already lying there with one on show: the newer one takes its place.
+            showMessage();
+            return;
+        }
+        if (mCheckingPose) return;
+        SensorManager sm = mContext.getSystemService(SensorManager.class);
+        Sensor accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
+        Sensor back = rearProximity();
+        if (accel == null || back == null) {
+            Log.i(TAG, "message not shown: no " + (accel == null ? "accelerometer" : "rear proximity sensor"));
+            mPending = null;
+            return;
+        }
+        if (mMessageLock == null) {
+            mMessageLock = mContext.getSystemService(PowerManager.class)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "MiControl:message");
+            mMessageLock.setReferenceCounted(false);
+        }
+        // The sensors are not wake-up ones: the processor has to stay up to hear them.
+        mMessageLock.acquire(FACE_DOWN_MS + MESSAGE_MS + 2000);
+        mCheckingPose = true;
+        mPoseSamples = 0;
+        mPoseOk = true;
+        mBackState = 0;
+        sm.registerListener(mPoseListener, accel, SensorManager.SENSOR_DELAY_GAME, mHandler);
+        sm.registerListener(mPoseListener, back, SensorManager.SENSOR_DELAY_GAME, mHandler);
+        mHandler.postDelayed(mPoseChecked, FACE_DOWN_MS);
+    }
+
+    private final Runnable mPoseChecked = () -> {
+        mCheckingPose = false;
+        String why = null;
+        if (mPoseSamples < 5) why = "position unknown (" + mPoseSamples + " readings)";
+        else if (!mPoseOk) why = "not face down";
+        else if (mBackState == 2) why = "back covered";
+        else if (mBackState == 0) why = "back sensor silent";
+        else if (mPreview.getVisibility() == View.VISIBLE) why = "viewfinder showing";
+        if (why != null) {
+            Log.i(TAG, "message not shown: " + why);
+            releaseMessage();
+            return;
+        }
+        showMessage();
+    };
+
+    private void showMessage() {
+        RearNotifications.Message m = mPending;
+        if (m == null) return;
+        boolean full = pref(Prefs.REAR_NOTIFICATION_TEXT);
+        StringBuilder sb = new StringBuilder(m.app);
+        if (m.sender == null) {
+            sb.append('\n').append("New message");
+        } else {
+            sb.append('\n').append(m.sender);
+            if (full && m.text != null && !m.text.isEmpty()) sb.append('\n').append(m.text);
         }
         mNotifications.setText(sb);
-        mNotifications.setVisibility(sb.length() == 0 ? View.GONE : View.VISIBLE);
+        mNotifications.setVisibility(View.VISIBLE);
+        mMessageShown = true;
+        mCovered = false;
+        setRearAwake(true);
+        Log.i(TAG, "message shown: face down, back clear, "
+                + (m.sender == null ? "content hidden by the lock screen" : full ? "full" : "sender only"));
+        mHandler.removeCallbacks(mMessageOver);
+        mHandler.postDelayed(mMessageOver, MESSAGE_MS);
+    }
+
+    private final Runnable mMessageOver = () -> endMessage("time");
+
+    private void endMessage(String why) {
+        if (!mMessageShown) return;
+        Log.i(TAG, "message off: " + why);
+        mMessageShown = false;
+        mHandler.removeCallbacks(mMessageOver);
+        clearMessage();
+        // Lit for the message alone: dark again.
+        if (mPreview.getVisibility() != View.VISIBLE) setRearAwake(false);
+        releaseMessage();
+    }
+
+    private void clearMessage() {
+        if (mNotifications == null) return;
+        mNotifications.setText("");
+        mNotifications.setVisibility(View.GONE);
+    }
+
+    private void releaseMessage() {
+        mPending = null;
+        mContext.getSystemService(SensorManager.class).unregisterListener(mPoseListener);
+        if (mMessageLock != null && mMessageLock.isHeld()) mMessageLock.release();
+    }
+
+    /** The clock page never lists notifications: a message is on the back only while it shows. */
+    private void refreshNotifications() {
+        if (mRoot == null) return;
+        if (!mMessageShown) clearMessage();
     }
 
     private final MediaController.Callback mMediaCallback = new MediaController.Callback() {
@@ -729,20 +861,101 @@ final class RearScreen {
     // ---- the viewfinder -------------------------------------------------------------------
 
     private boolean wantPreview() {
-        if (!pref(Prefs.REAR_CAMERA) || mOpenCameras.isEmpty() || mClosing || !frontLit()) return false;
-        if (SystemClock.uptimeMillis() - mOpenedAt < SETTLE_MS) return false;
+        String why = noPreviewReason();
+        if (!java.util.Objects.equals(why, mNoPreviewWhy)) {
+            mNoPreviewWhy = why;
+            // Only while a camera is open: otherwise there is nothing to explain.
+            if (why != null && !mOpenCameras.isEmpty()) Log.i(TAG, "no viewfinder: " + why);
+        }
+        return why == null;
+    }
+    private String mNoPreviewWhy = "";
+
+    /** Why the back shows no viewfinder now; null when it should. */
+    private String noPreviewReason() {
+        if (!pref(Prefs.REAR_CAMERA)) return "switched off";
+        if (mOpenCameras.isEmpty()) return "no camera open";
+        if (mClosing) return "closing";
+        if (!frontLit()) return "front screen off";
+        if (SystemClock.uptimeMillis() - mOpenedAt < SETTLE_MS) return "camera just opened";
         ActivityManager.RunningTaskInfo top = topTask();
         // The picture on the back is the whole front display. It is shown only while the app
         // that holds the camera is what is on the front: never the home screen, never another app.
         if (top == null || top.topActivity == null
-                || !mCameraApps.contains(top.topActivity.getPackageName())) return false;
-        if (mFromBack) return true;
+                || !mCameraApps.contains(top.topActivity.getPackageName())) {
+            return "the camera app is not on the front";
+        }
+        // A keyboard on the front would be mirrored with whatever is typed.
+        if (keyboardShown()) return "keyboard showing";
+        if (mFromBack) return null;
         // Opened on the front: the back shows photos being taken, nothing else.
         if (APERTURE.equals(top.topActivity.getPackageName()) && mApertureMode != null) {
-            return "PHOTO".equals(mApertureMode);
+            return "PHOTO".equals(mApertureMode) ? null : "camera mode " + mApertureMode;
         }
-        return !takingVideo(top);
+        return takingVideo(top) ? "video" : null;
     }
+
+    /**
+     * Whether the keyboard is on the front display now, from that display's insets. (The
+     * keyboard window's touch region will not do: it is not empty while the keyboard hides.)
+     */
+    private boolean keyboardShown() {
+        try {
+            android.view.InsetsState state = new android.view.InsetsState();
+            android.view.WindowManagerGlobal.getWindowManagerService()
+                    .getWindowInsets(Display.DEFAULT_DISPLAY, null, state);
+            return state.isSourceOrDefaultVisible(android.view.InsetsSource.ID_IME,
+                    android.view.WindowInsets.Type.ime());
+        } catch (Exception e) {
+            if (!mKeyboardUnknown) Log.w(TAG, "keyboard state unknown: " + e);
+            mKeyboardUnknown = true;
+            return false;
+        }
+    }
+    private boolean mKeyboardUnknown;
+
+    /**
+     * While a camera is open the keyboard is looked for a few times a second: nothing tells an
+     * app that another app's keyboard came up.
+     */
+    private final Runnable mWatchFront = new Runnable() {
+        @Override public void run() {
+            mWatchingFront = false;
+            if (mOpenCameras.isEmpty() || !pref(Prefs.REAR_CAMERA)) return;
+            updatePreview();
+            watchFront();
+        }
+    };
+    private boolean mWatchingFront;
+
+    private void watchFront() {
+        if (mWatchingFront || mOpenCameras.isEmpty()) return;
+        mWatchingFront = true;
+        mHandler.postDelayed(mWatchFront, 400);
+    }
+
+    /**
+     * The viewfinder is the whole front display, mirrored. While it shows, the front must show
+     * the camera app and nothing of anyone else's: no notification banners, no notification
+     * shade, no quick settings. The status bar service drops the request by itself if this
+     * process dies.
+     */
+    private void guardFront(boolean on) {
+        if (on == mFrontGuarded) return;
+        try {
+            android.app.StatusBarManager sb = mContext.getSystemService(android.app.StatusBarManager.class);
+            sb.disable(on ? android.app.StatusBarManager.DISABLE_EXPAND
+                    | android.app.StatusBarManager.DISABLE_NOTIFICATION_ALERTS
+                    : android.app.StatusBarManager.DISABLE_NONE);
+            sb.disable2(on ? android.app.StatusBarManager.DISABLE2_NOTIFICATION_SHADE
+                    | android.app.StatusBarManager.DISABLE2_QUICK_SETTINGS
+                    : android.app.StatusBarManager.DISABLE2_NONE);
+            mFrontGuarded = on;
+        } catch (Exception e) {
+            Log.w(TAG, "status bar guard: " + e);
+        }
+    }
+    private boolean mFrontGuarded;
 
     private ActivityManager.RunningTaskInfo topTask() {
         try {
@@ -784,6 +997,7 @@ final class RearScreen {
 
     private void updatePreview() {
         if (mRoot == null) return;
+        watchFront();
         boolean want = wantPreview();
         boolean shown = mPreview.getVisibility() == View.VISIBLE;
         if (want == shown) return;
@@ -821,6 +1035,13 @@ final class RearScreen {
         Point front = frontSize();
         st.setDefaultBufferSize(front.x, front.y);
         mMirrorSurface = new Surface(st);
+        guardFront(true);
+        if (!mFrontGuarded) {
+            // Without the guard a banner could reach the back: no viewfinder then.
+            mMirrorSurface.release();
+            mMirrorSurface = null;
+            return;
+        }
         try {
             mMirror = mDisplays.createVirtualDisplay("MiControlViewfinder", front.x, front.y, 420,
                     mMirrorSurface, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR);
@@ -830,6 +1051,7 @@ final class RearScreen {
         if (mMirror == null) {
             mMirrorSurface.release();
             mMirrorSurface = null;
+            guardFront(false);
             return;
         }
         placeMirror();
@@ -844,6 +1066,7 @@ final class RearScreen {
             mMirrorSurface.release();
             mMirrorSurface = null;
         }
+        guardFront(false);
     }
 
     /**

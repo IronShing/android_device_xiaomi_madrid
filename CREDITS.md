@@ -6,6 +6,8 @@ adapted or learned from another project, and repeat the relevant lines in any pu
 ## Code shipped in this build
 
 - **Mi Control** (own work) — the rear display's clock, viewfinder, gestures and buttons.
+  Its log capture and the power-menu "Capture log" action are ported from our own NX809J
+  (RedMagic 11 Pro) work.
   It replaced Magic Rear, which test builds shipped until 2026-12-27 and which showed what the
   rear panel can do (see "References studied").
 - **MindTheGapps** — the Google apps of the GApps variant, unmodified, as their own makefile

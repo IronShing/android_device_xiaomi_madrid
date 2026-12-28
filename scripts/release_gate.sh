@@ -107,7 +107,7 @@ done
 terms=$(mktemp)
 { echo "$HOME"; [ -n "$TERMS" ] && [ -f "$TERMS" ] && cat "$TERMS"; } | awk 'length($0) >= 4' | sort -u > "$terms"
 if [ -n "$TERMS" ] && [ ! -f "$TERMS" ]; then bad "private terms file not found: $TERMS"; fi
-[ -n "$TERMS" ] || echo "NOTE: no private terms file given: only the home directory was searched for in the files"
+[ -n "$TERMS" ] || bad "no private terms file given (second argument): the personal-data check would be only the home directory"
 hits=$(grep -r -a -l -F -f "$terms" "$OUT"/system "$OUT"/system_ext "$OUT"/product 2>/dev/null | head -40)
 if [ -n "$hits" ]; then
     # Say which files, never which term: this output may be pasted elsewhere.
@@ -138,6 +138,18 @@ else
     grep '^MISSING' <<<"$res" | cut -c1-300; bad "privileged permissions missing from an allowlist"
 fi
 rm -rf "${apextmp:?}"
+
+# APEX modules: none may be left on a key from the source tree (the private halves are public).
+KEYDIR="${ANDROID_BUILD_TOP:-.}/vendor/lineage-priv/keys"
+APKSIGNER="${ANDROID_BUILD_TOP:-.}/prebuilts/sdk/tools/linux/lib/apksigner.jar"
+JAVA="${ANDROID_BUILD_TOP:-.}/prebuilts/jdk/jdk21/linux-x86/bin/java"
+if res=$(python3 "$(dirname "$0")/apex_key_check.py" "$KEYDIR" "$APKSIGNER" "$JAVA" \
+        "$OUT/system/apex" "$OUT/system_ext/apex" "$OUT/product/apex") \
+        && ! grep -q '^TESTKEY' <<<"$res" && grep -q '^apexes [1-9]' <<<"$res"; then
+    ok "APEX keys: $(tail -1 <<<"$res")"
+else
+    grep '^TESTKEY' <<<"$res" | head -50; bad "APEX modules signed with keys from the source tree"
+fi
 
 if [ "$fail" -ne 0 ]; then echo "RELEASE GATE: FAILED"; exit 1; fi
 echo "RELEASE GATE: PASSED"

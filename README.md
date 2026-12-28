@@ -24,10 +24,16 @@ Everything else stays stock HyperOS 4:
 Calls, VoLTE, video calls, SMS, mobile data, Wi-Fi, fingerprint, the nine cameras (through
 Aperture), Bluetooth audio, charge limit with the shield icon, SELinux enforcing, and the rear
 screen through **Mi Control** (`MiControl/`): clock, camera viewfinder for photos, double tap to
-wake and sleep, cover to turn off, camera and video buttons, notifications, media controls.
+wake and sleep, cover to turn off, camera and video buttons, media controls, and a new message
+shown for a few seconds only while the phone lies face down with the back uncovered (app and
+sender; the text only if switched on; the lock screen's privacy settings are followed).
+"Capture log" in the power menu (unlocked only) saves logcat, masked properties and ANR traces to
+`Download/MiControl-logs/`; nothing is sent anywhere.
 
 ## Known issues and limits
 - Not tested: 5G, NFC, overnight battery drain, stock recovery with the patched `vendor_boot`.
+- Written but not yet tried by hand: the face-down message on the rear screen, and the viewfinder
+  pausing while a keyboard is shown.
 - aptX Adaptive is not offered (the codec is dropped; see `patches/packages_modules_Bluetooth`).
 - A Bluetooth connect started from the phone after re-pairing is unconfirmed.
 - The LineageOS Updater app is present, but there are no OTA updates.
@@ -56,7 +62,7 @@ wake and sleep, cover to turn off, camera and video buttons, notifications, medi
 | Repo | Change |
 |---|---|
 | `hardware/qcom-caf/common` | treat `art` as the UM 6.12 family |
-| `frameworks/base` | trust Xiaomi's platform certificate for platform signature permissions, only for apps on the stock `vendor`/`odm` partitions (digest in `ro.lineage.vendor_platform_cert`); no lock-screen clock on the rear panel; display layout configuration read from `/product`; a sleeping second display no longer delays transitions on the main one; charge-limit shield icon |
+| `frameworks/base` | trust Xiaomi's platform certificate for platform signature permissions, only for apps on the stock `vendor`/`odm` partitions (digest in `ro.lineage.vendor_platform_cert`); no lock-screen clock on the rear panel; display layout configuration read from `/product`; a sleeping second display no longer delays transitions on the main one; charge-limit shield icon; "Capture log" power-menu action |
 | `frameworks/av` | skip audio ports, routes, attributes and encodings of the stock audio HAL that this framework does not know instead of rejecting the whole configuration; read Xiaomi's 0..150 volume curves correctly |
 | `packages/modules/Bluetooth` | A2DP provider codec fix; drop codecs whose capabilities overflow the AVDTP buffer |
 | `system/sepolicy` | rules the stock vendor policy lacks (`madrid_vendor_fixes.cil`) |
@@ -109,13 +115,22 @@ is not safe to use.
 ### Pack and check
 ```
 bash device/xiaomi/madrid/scripts/build_super.sh out/target/product/madrid <dir with stock *_a.img> super.img
-bash device/xiaomi/madrid/scripts/release_gate.sh out/target/product/madrid
+bash device/xiaomi/madrid/scripts/release_gate.sh out/target/product/madrid <private terms file>
 ```
 `build_super.sh` packs our three images with the stock `vendor_a`, `odm_a`, `vendor_dlkm_a`,
 `system_dlkm_a`, `mi_product_a` and a 4096-byte empty `mi_ext_a` (virtual A/B, 3 metadata slots,
 group 18779996160 bytes, super 18790481920 bytes). `release_gate.sh` checks the build type, the
 signing certificate, leftover adb keys, and that every privileged app has its permission
 allowlist: a missing allowlist entry is a boot loop.
+
+The gate also fails if any APEX module is still signed with a key from the source tree (their
+private halves are public), or if no private terms file is given. A release build therefore needs
+your own keys in `vendor/lineage-priv/keys/`: the usual app certificates, plus for every APEX a
+payload key named as in its `apex_key` module (`<name>.pem` + `<name>.avbpubkey`, found there by
+name) and a container certificate set through `PRODUCT_CERTIFICATE_OVERRIDES`. Prebuilt APEXes
+(Google's GMS module in the GApps variant, the CTS shim) keep their makers' signatures. The terms
+file lists strings that must not be in the images (home path, host name, serial, email), one per
+line; keep it out of the repository.
 
 Validate the combined SELinux policy offline (`secilc`) against the stock vendor and odm policy
 before you flash: the phone compiles it at every boot and a failure there is a boot loop too.
