@@ -323,4 +323,40 @@
     <integer name="config_autoBrightnessBrighteningLightDebounce">1000</integer>
     <integer name="config_autoBrightnessDarkeningLightDebounce">1000</integer>
     <integer name="config_defaultPeakRefreshRate">120</integer>
+
+    <!-- Run at 120 Hz by default (boot1 test: both panels idled at 60 Hz and the UI lagged) -->
+    <integer name="config_defaultRefreshRate">120</integer>
+
+    <!-- Double tap to wake: framework switch; the touch side is Xiaomi touchfeature mode 14 -->
+    <bool name="config_supportDoubleTapWake">true</bool>
+
+    <!-- IMS: the device supports VoLTE / video calling / Wi-Fi calling (stock ims + QtiTelephony) -->
+    <bool name="config_device_volte_available">true</bool>
+    <bool name="config_carrier_volte_available">true</bool>
+    <bool name="config_device_vt_available">true</bool>
+    <bool name="config_carrier_vt_available">true</bool>
+    <bool name="config_device_wfc_ims_available">true</bool>
+    <bool name="config_carrier_wfc_ims_available">true</bool>
+
+    <!-- SIM hot swap without a restart prompt (stock FrameworksResCommon_Sys overlay: true) -->
+    <bool name="config_hotswapCapable">true</bool>
+
+    <!-- Ambient display: lets the screen pulse for new notifications. Always-on display is left off
+         until the panel's doze states are tested (two displays). -->
+    <string name="config_dozeComponent">com.android.systemui/com.android.systemui.doze.DozeService</string>
+    <bool name="config_dozeAfterScreenOffByDefault">true</bool>
+    <bool name="config_powerDecoupleAutoSuspendModeFromDisplay">true</bool>
+    <bool name="config_powerDecoupleInteractiveModeFromDisplay">true</bool>
+
+    <!-- Doze (ambient pulse) brightness. The framework default (0.037) was barely visible on this
+         panel; 0.25 is a starting point pending user feedback. -->
+    <integer name="config_screenBrightnessDoze">64</integer>
+    <item name="config_screenBrightnessDozeFloat" format="float" type="dimen">0.25</item>
+    <!-- Wi-Fi calling: bind telephony's WLAN services to the stock Qualcomm IWLAN app
+         (/vendor/app/IWlanService). Values as in the Xiaomi sm8850-common tree. Left empty,
+         telephony logs "Can't find the binding package" and reports "service not connected". -->
+    <string name="config_qualified_networks_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_wlan_data_service_package" translatable="false">vendor.qti.iwlan</string>
+    <string name="config_wlan_network_service_package" translatable="false">vendor.qti.iwlan</string>
+
 </resources>

@@ -8,5 +8,6 @@ PRODUCT_MAKEFILES := \
     $(LOCAL_DIR)/lineage_madrid.mk
 
 COMMON_LUNCH_CHOICES := \
+    lineage_madrid-cp2a-user \
     lineage_madrid-cp2a-userdebug \
     lineage_madrid-cp2a-eng

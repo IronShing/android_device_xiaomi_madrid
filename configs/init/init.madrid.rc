@@ -1,0 +1,35 @@
+# Qualcomm RIL "power-on optimisation" (persist.vendor.radio.poweron_opt=1 in the stock vendor's
+# qcrilNr.json): qcril buffers every incoming SMS until the system reports "ATEL ready". The stock
+# QtiTelephony app (PowerUpOptimization) sends that report once it has seen, per slot,
+#   (init expands $ in service arguments, hence the doubled $$ below)
+#   - org.codeaurora.intent.action.RADIO_POWER_STATE (radio available) and
+#   - a SIM loaded/locked event or org.codeaurora.intent.action.ESSENTIAL_RECORDS_LOADED.
+# On stock these come from Qualcomm's framework jar (qti-telephony-common), which is not part of this
+# build, and the app starts too late to see the platform's non-sticky SIM broadcasts. Without them
+# incoming SMS never reaches Android. Re-send both whenever the RIL (re)starts, the SIM state changes
+# or boot completes; the app ignores repeats ("This sub was handled").
+service madrid_atel_ready /system/bin/sh -c "for d in 3 12 30 60; do sleep $$d; for s in 0 1; do am broadcast -p com.qti.phone -a org.codeaurora.intent.action.RADIO_POWER_STATE --ei android.telephony.extra.SLOT_INDEX $$s --ei state 1; am broadcast -p com.qti.phone -a org.codeaurora.intent.action.ESSENTIAL_RECORDS_LOADED --ei android.telephony.extra.SLOT_INDEX $$s; done; done"
+    # Both actions are protected broadcasts: only a system uid may send them (uid shell is refused).
+    user system
+    group system
+    seclabel u:r:shell:s0
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start madrid_atel_ready
+
+on property:sys.boot_completed=1 && property:init.svc.vendor.qcrild=running
+    restart madrid_atel_ready
+
+on property:sys.boot_completed=1 && property:gsm.sim.state=*
+    restart madrid_atel_ready
+
+# NOT DONE HERE: /sys/class/mi_display/disp-DSI-{0,1}/{,max_}brightness_clone stay root:root 0644, so the
+# composer logs "Failed to open brightness node". init may not setattr vendor_sysfs_displayfeature under
+# this system policy (stock's allows it), and that type belongs to the stock vendor policy, so the rule
+# cannot be added from here until the vendor policy is built from source.
+
+# Rear display: nothing is started from here any more. The rear display service is an app the
+# system keeps running (rear/Android.bp, MadridRearService), and its touch reader has its own
+# rc file (rear/input).

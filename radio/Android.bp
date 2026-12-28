@@ -1,0 +1,51 @@
+// Stock Qualcomm telephony apps (Global OS4.0.5.0.XEOMIXM). Re-signed with the build's platform key so
+// they share android.uid.qtiphone, get seinfo=platform (vendor_qtelephony domain) and their
+// signature permissions. Shared libraries come from vendor/codeaurora/telephony.
+
+android_app_import {
+    name: "ims",
+    apk: "blobs/priv-app/ims.apk",
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    required: ["QtiTelephonyCompat"],
+}
+
+android_app_import {
+    name: "QtiTelephony",
+    apk: "blobs/priv-app/QtiTelephony.apk",
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    required: ["QtiTelephonyCompat"],
+}
+
+android_app_import {
+    name: "ImsDataChannelService",
+    apk: "blobs/app/ImsDataChannelService.apk",
+    certificate: "platform",
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+// QcRilHook's service. QtiTelephony's PowerUpOptimization sends "ATEL ready" through it; without it
+// qcril (persist.vendor.radio.poweron_opt=1) buffers every incoming SMS and never delivers it.
+// Xiaomi's "Hyper" path inside it (needs com.xiaomi.telephony.*) is off unless a Xiaomi property is set.
+android_app_import {
+    name: "qcrilmsgtunnel",
+    apk: "blobs/priv-app/qcrilmsgtunnel.apk",
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}

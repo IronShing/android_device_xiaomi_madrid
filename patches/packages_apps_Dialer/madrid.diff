@@ -1,0 +1,61 @@
+diff --git a/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java b/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
+index 61382c695..612b1cc14 100644
+--- a/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
++++ b/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
+@@ -100,7 +100,18 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+ 
+     if (this.textureView != null) {
+       this.textureView.setOnClickListener(null);
+-      this.textureView.setSurfaceTextureListener(null);
++      // The view being left may still hold the saved SurfaceTexture. With no listener a
++      // TextureView releases its texture when it goes away, which abandons the surface the
++      // camera is about to use (incoming video call: no outgoing picture). Keep it alive.
++      this.textureView.setSurfaceTextureListener(new KeepTextureListener());
++    }
++    if (savedSurfaceTexture != null && savedSurfaceTexture.isReleased()) {
++      LogUtil.i("VideoSurfaceTextureImpl.attachToTextureView", "saved texture was released");
++      if (savedSurface != null) {
++        savedSurface.release();
++        savedSurface = null;
++      }
++      savedSurfaceTexture = null;
+     }
+ 
+     this.textureView = textureView;
+@@ -114,6 +125,12 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+       if (surfaceDimensions != null && createSurface(surfaceDimensions.x, surfaceDimensions.y)) {
+         onSurfaceCreated();
+       }
++    } else if (savedSurfaceTexture == null && textureView.isAvailable()) {
++      // The view already has a texture and will not announce it again.
++      savedSurfaceTexture = textureView.getSurfaceTexture();
++      if (createSurface(textureView.getWidth(), textureView.getHeight())) {
++        onSurfaceCreated();
++      }
+     }
+     isDoneWithSurface = false;
+   }
+@@ -239,6 +256,23 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+     public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+   }
+ 
++  /** For a view this object has left: its texture must outlive it. */
++  private static class KeepTextureListener implements TextureView.SurfaceTextureListener {
++    @Override
++    public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {}
++
++    @Override
++    public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
++      return false;
++    }
++
++    @Override
++    public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {}
++
++    @Override
++    public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
++  }
++
+   private class OnClickListener implements View.OnClickListener {
+     @Override
+     public void onClick(View view) {

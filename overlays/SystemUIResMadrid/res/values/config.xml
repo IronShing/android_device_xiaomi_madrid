@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The rear screen has its own panel (Magic Rear); the lock screen clock would cover it
+         and take its touches. -->
+    <bool name="config_keyguardOnSecondaryBuiltInDisplays">false</bool>
+</resources>

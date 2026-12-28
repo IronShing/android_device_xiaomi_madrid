@@ -1,0 +1,10 @@
+# Xiaomi properties that the stock vendor HALs (camera, audio, ril, sensors) look up.
+# Same labels as the stock system_ext_property_contexts, so the stock vendor policy can read them.
+ro.miui.                    u:object_r:exported_system_prop:s0
+ro.mi.os.                   u:object_r:exported_system_prop:s0
+ro.mi.xms.                  u:object_r:exported_system_prop:s0
+ro.fota.oem                 u:object_r:exported_default_prop:s0 exact string
+ro.product.mod_device       u:object_r:exported_default_prop:s0 exact string
+
+# Read by the Magic Rear app (an ordinary app), so it must be a label every domain may read.
+ro.madrid.rear_touch_native u:object_r:exported_default_prop:s0 exact string

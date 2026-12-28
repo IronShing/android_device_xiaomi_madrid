@@ -23,6 +23,10 @@ grep -vE '^\s*(#|$)' "$HERE/proprietary-files.txt" | while read -r f; do
     add "$f" "$rel"
 done
 
+# The rear panel's stock config has no auto-brightness curve (HyperOS drives it itself); add ours.
+patch -s "$OUT/proprietary/product/etc/displayconfig/display_id_4630946245184196244.xml" \
+    "$HERE/configs/displayconfig/rear_autobrightness.diff"
+
 # The file name carries the panel's id, which depends on the fitted panel. Also install each
 # config under its display port, which DisplayDeviceConfig falls back to (front 147, rear 148).
 dc=product/etc/displayconfig

@@ -1,0 +1,18 @@
+# Charging control (vendor.lineage.health IChargingControl) served from system_ext: this port
+# ships the stock vendor image, so LineageOS' own vendor service and its vendor policy are not
+# on the device. Self-contained on purpose, with its own type names.
+type madrid_charging, domain, coredomain;
+type madrid_charging_exec, exec_type, system_file_type, file_type;
+type madrid_charging_service, service_manager_type;
+type sysfs_madrid_charge_limit, fs_type, sysfs_type;
+
+init_daemon_domain(madrid_charging)
+binder_use(madrid_charging)
+add_service(madrid_charging, madrid_charging_service)
+
+binder_call(madrid_charging, system_server)
+binder_call(system_server, madrid_charging)
+allow system_server madrid_charging_service:service_manager find;
+
+allow madrid_charging sysfs:dir search;
+allow madrid_charging sysfs_madrid_charge_limit:file rw_file_perms;

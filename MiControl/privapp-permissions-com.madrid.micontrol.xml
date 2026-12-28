@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Mi Control is a privileged app (/system_ext/priv-app). The platform signature is not enough
+    for a signature|privileged permission: it must also be listed here. This build enforces the
+    list (ro.control_privapp_permissions=enforce), and a missing entry is fatal: system_server
+    throws in AppIdPermissionPolicy.onSystemReady on every boot and the phone stays on the boot
+    animation. That happened on 2026-12-27 with MEDIA_CONTENT_CONTROL and INTERACT_ACROSS_USERS.
+
+    Every signature|privileged permission in AndroidManifest.xml needs a line here. The release
+    gate (scripts/release_gate.sh) compares the two.
+-->
+<permissions>
+    <privapp-permissions package="com.madrid.micontrol">
+        <permission name="android.permission.INTERACT_ACROSS_USERS" />
+        <permission name="android.permission.MEDIA_CONTENT_CONTROL" />
+    </privapp-permissions>
+</permissions>

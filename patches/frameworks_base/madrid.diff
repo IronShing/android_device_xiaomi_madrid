@@ -1,0 +1,226 @@
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 140bb805af52..c22ada5384fe 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -1255,4 +1255,7 @@
+     Indicates whether to use the Alerts channel for storage notifications.
+     -->
+     <bool name="config_storageNotificationsUseAlertsChannel">false</bool>
++    <!-- Whether the lock screen's clock presentation is shown on built-in displays other than
++         the default one. False for devices whose second panel has a UI of its own. -->
++    <bool name="config_keyguardOnSecondaryBuiltInDisplays">true</bool>
+ </resources>
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java b/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
+index 443295e21cfc..be068217d979 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
+@@ -170,6 +170,13 @@ public class KeyguardDisplayManager {
+             Log.i(TAG, "Do not show KeyguardPresentation on a private display");
+             return false;
+         }
++        if (mTmpDisplayInfo.type == Display.TYPE_INTERNAL
++                && !mContext.getResources().getBoolean(
++                        com.android.systemui.res.R.bool.config_keyguardOnSecondaryBuiltInDisplays)) {
++            // A second built-in panel (a rear cover screen) that has its own UI.
++            Log.i(TAG, "Do not show KeyguardPresentation on a secondary built-in display");
++            return false;
++        }
+         if ((mTmpDisplayInfo.flags & Display.FLAG_ALWAYS_UNLOCKED) != 0) {
+             Log.i(TAG, "Do not show KeyguardPresentation on an unlocked display");
+             return false;
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 0256c33cee64..b0f399f223b7 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -1043,6 +1043,35 @@ public final class BatteryService extends SystemService {
+         }
+     }
+ 
++    /** Whether LineageOS Charging Control is in limit mode and the level has reached the limit. */
++    private boolean isHeldAtChargeLimit(int level) {
++        try {
++            final android.content.ContentResolver cr = mContext.getContentResolver();
++            if (lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_ENABLED, 0) == 0
++                    || lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_MODE, 0)
++                    != lineageos.health.HealthInterface.MODE_LIMIT) {
++                return false;
++            }
++            // The setting is absent until the owner moves the slider: Charging Control then uses
++            // its configured default, so the same default has to be used here.
++            int defaultLimit = 100;
++            final int id = mContext.getResources().getIdentifier(
++                    "config_defaultChargingControlLimit", "integer", "lineageos.platform");
++            if (id != 0) {
++                defaultLimit = mContext.getResources().getInteger(id);
++            }
++            final int limit = lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_LIMIT,
++                    defaultLimit);
++            return limit > 0 && limit < 100 && level >= limit;
++        } catch (RuntimeException e) {
++            // Settings provider not up yet (early boot): no opinion.
++            return false;
++        }
++    }
++
+     private void sendBatteryChangedIntentLocked(boolean forceUpdate) {
+         //  Pack up the values and broadcast them to everyone
+         final Intent intent = new Intent(Intent.ACTION_BATTERY_CHANGED);
+@@ -1072,7 +1101,30 @@ public final class BatteryService extends SystemService {
+                 mHealthInfo.maxChargingVoltageMicrovolts);
+         intent.putExtra(BatteryManager.EXTRA_CHARGE_COUNTER, mHealthInfo.batteryChargeCounterUah);
+         intent.putExtra(BatteryManager.EXTRA_CYCLE_COUNT, mHealthInfo.batteryCycleCount);
+-        intent.putExtra(BatteryManager.EXTRA_CHARGING_STATUS, mHealthInfo.chargingState);
++        // madrid (from the NX809J port): surface the charge-limit ("battery defender") state to SystemUI so the
++        // status-bar battery icon reflects it. The LineageOS Charging Control HAL holds the
++        // limit by disabling charging at the sysfs node, which makes the gauge report
++        // DISCHARGING while a charger is still connected (this charger drains the load rather
++        // than reporting NOT_CHARGING, and the vendor health HAL leaves chargingState INVALID).
++        // When we're plugged in yet discharging, report CHARGING_POLICY_ADAPTIVE_LONGLIFE so
++        // BatteryControllerImpl.isBatteryDefenderMode() trips and the defend icon shows.
++        int chargingStatus = mHealthInfo.chargingState;
++        final boolean chargerOnline = mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline
++                || mHealthInfo.chargerWirelessOnline || mHealthInfo.chargerDockOnline;
++        if (chargerOnline
++                && mHealthInfo.batteryStatus == BatteryManager.BATTERY_STATUS_DISCHARGING) {
++            chargingStatus = BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE;
++        }
++        // madrid: here the kernel holds the limit (smart_charge soc_limit) and feeds the phone
++        // from the charger, so the gauge keeps saying CHARGING with no current flowing and the
++        // test above never trips. Go by the Charging Control setting instead: plugged in, limit
++        // mode on, and the level at or above the limit. Below the limit the phone really does
++        // charge, and the normal icon shows.
++        if (chargerOnline && chargingStatus != BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE
++                && isHeldAtChargeLimit(mHealthInfo.batteryLevel)) {
++            chargingStatus = BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE;
++        }
++        intent.putExtra(BatteryManager.EXTRA_CHARGING_STATUS, chargingStatus);
+         intent.putExtra(BatteryManager.EXTRA_CAPACITY_LEVEL, mHealthInfo.batteryCapacityLevel);
+         intent.putExtra(BatteryManager.EXTRA_MAXIMUM_CAPACITY, mHealthInfo.batteryFullChargeUah);
+         intent.putExtra(
+diff --git a/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java b/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
+index 05b76d05528f..71968b5a9749 100644
+--- a/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
++++ b/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
+@@ -92,9 +92,15 @@ class DeviceStateToLayoutMap {
+                 DATA_CONFIG_FILE_PATH);
+         if (configFileFromDataDir.exists()) {
+             return configFileFromDataDir;
+-        } else {
+-            return Environment.buildPath(Environment.getVendorDirectory(), CONFIG_FILE_PATH);
+         }
++        // Devices that run on a prebuilt vendor image cannot add the file there: let the
++        // product partition provide it.
++        final File configFileFromProductDir = Environment.buildPath(
++                Environment.getProductDirectory(), CONFIG_FILE_PATH);
++        if (configFileFromProductDir.exists()) {
++            return configFileFromProductDir;
++        }
++        return Environment.buildPath(Environment.getVendorDirectory(), CONFIG_FILE_PATH);
+     }
+ 
+     public void dumpLocked(IndentingPrintWriter ipw) {
+diff --git a/services/core/java/com/android/server/wm/ActivityRecord.java b/services/core/java/com/android/server/wm/ActivityRecord.java
+index 15303f7266df..f02d8936ebb8 100644
+--- a/services/core/java/com/android/server/wm/ActivityRecord.java
++++ b/services/core/java/com/android/server/wm/ActivityRecord.java
+@@ -9520,6 +9520,14 @@ final class ActivityRecord extends WindowToken {
+ 
+     @Override
+     boolean isSyncFinished(BLASTSyncEngine.SyncGroup group) {
++        if (mDisplayContent != null && !mDisplayContent.isDefaultDisplay
++                && (mDisplayContent.isSleeping()
++                        || mDisplayContent.getDisplayInfo().state == android.view.Display.STATE_OFF)) {
++            // A second built-in display that is asleep (a rear screen in its own power group)
++            // draws nothing: a transition on the default display, the keyguard going away
++            // above all, must not wait out the sync timeout for it.
++            return true;
++        }
+         if (task != null && task.mSharedStartingData != null) {
+             final WindowState startingWin = task.topStartingWindow();
+             if (startingWin != null && startingWin.mSyncState == SYNC_STATE_READY
+diff --git a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+index 8ba08f95f564..19ffd7bbaa15 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+@@ -1437,6 +1437,28 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         }
+     }
+ 
++    /**
++     * Devices that keep the stock /vendor and /odm images carry preinstalled apps there that are
++     * signed with the OEM platform key and expect platform signature permissions. Treat that key
++     * as a platform signer, but only for packages on the (read-only, verified) vendor or odm
++     * partition and only for permissions defined by the platform. The certificate's SHA-256
++     * digest (hex) comes from ro.lineage.vendor_platform_cert; unset means no extra trust.
++     */
++    private fun isVendorPlatformSigned(
++        packageState: PackageState,
++        permission: Permission,
++        packageSigningDetails: SigningDetails,
++    ): Boolean {
++        if (permission.packageName != PLATFORM_PACKAGE_NAME) {
++            return false
++        }
++        if (!(packageState.isVendor || packageState.isOdm) || packageState.isUpdatedSystemApp) {
++            return false
++        }
++        val digest = VENDOR_PLATFORM_CERT_DIGEST ?: return false
++        return packageSigningDetails.hasSha256Certificate(digest)
++    }
++
+     private fun MutateStateScope.shouldGrantPermissionBySignature(
+         packageState: PackageState,
+         permission: Permission,
+@@ -1468,7 +1490,8 @@ class AppIdPermissionPolicy : SchemePolicy() {
+                 platformSigningDetails.checkCapability(
+                     packageSigningDetails,
+                     SigningDetails.CertCapabilities.PERMISSION,
+-                )
++                ) ||
++                isVendorPlatformSigned(packageState, permission, packageSigningDetails)
+         if (!Flags.signaturePermissionAllowlistEnabled()) {
+             return hasCommonSigner
+         }
+@@ -1580,6 +1603,19 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         if (!(packageState.isSystem && packageState.isPrivileged)) {
+             return true
+         }
++        // A package outside priv-app that shares a privileged UID is only scanned as privileged
++        // when it is not platform signed (InstallPackageHelper, "Exempt SharedUsers signed with
++        // the platform key"). On the stock ROM the OEM key is the platform key, so such a vendor
++        // app is not privileged there and its privapp deny list is ignored; keep that behaviour
++        // for apps signed with the vendor platform key.
++        if (
++            !packageState.path.path.contains("/priv-app/") &&
++                packageState.androidPackage?.signingDetails?.let {
++                    isVendorPlatformSigned(packageState, permission, it)
++                } == true
++        ) {
++            return true
++        }
+         if (
+             permission.packageName !in newState.externalState.privilegedPermissionAllowlistPackages
+         ) {
+@@ -2084,6 +2120,19 @@ class AppIdPermissionPolicy : SchemePolicy() {
+ 
+         private const val PLATFORM_PACKAGE_NAME = "android"
+ 
++        private val VENDOR_PLATFORM_CERT_DIGEST: ByteArray? = run {
++            val hex = android.os.SystemProperties.get("ro.lineage.vendor_platform_cert", "")
++            if (hex.length != 64) {
++                null
++            } else {
++                try {
++                    ByteArray(32) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
++                } catch (e: NumberFormatException) {
++                    null
++                }
++            }
++        }
++
+         // A set of permissions that we don't want to revoke when they are no longer implicit.
+         private val NO_IMPLICIT_FLAG_PERMISSIONS =
+             indexedSetOf(

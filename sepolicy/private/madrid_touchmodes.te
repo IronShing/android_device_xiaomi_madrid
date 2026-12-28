@@ -1,0 +1,8 @@
+# One-shot client of the stock Xiaomi touch HAL (device/xiaomi/madrid/touch). The HAL's types
+# belong to the stock vendor policy, so the two rules that name them are in
+# system/sepolicy/madrid_vendor_fixes.cil, where they resolve on the phone.
+type madrid_touchmodes, domain, coredomain;
+type madrid_touchmodes_exec, exec_type, system_file_type, file_type;
+
+init_daemon_domain(madrid_touchmodes)
+binder_use(madrid_touchmodes)

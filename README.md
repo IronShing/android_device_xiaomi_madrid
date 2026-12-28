@@ -1,28 +1,82 @@
 # LineageOS 24.0 device tree: Xiaomi 18 Pro Max (`madrid`)
 
-**Status: early bring-up, NOT booted yet.** The system images build (first clean build 2026-10-28). Nothing has been flashed on
-hardware. Don't flash this on your daily phone.
+**Status: boots and is in daily-style use on one phone.** Unofficial. Tested on a single unit:
+CN hardware carrying the Global firmware named below. Nothing here is endorsed by LineageOS or Xiaomi.
 
 | | |
 |---|---|
 | Device | Xiaomi 18 Pro Max (CN `M154FF`; Global `2611FPNFAG`) |
 | SoC | Snapdragon 8 Elite Extreme Gen 6 (SM8975), board platform `art` |
-| Kernel | stock GKI `6.18.21-android17-5` (prebuilt, Google `abogki` build) |
-| Stock base | HyperOS 4 `OS4.0.24.0.XEOCNXM`, Android 17, board API 202604 |
+| Kernel | stock GKI `6.18.21-android17-5` (Xiaomi's `boot`, not rebuilt, not modified) |
+| Required stock base | HyperOS 4 Global **`OS4.0.5.0.XEOMIXM`**, Android 17 (`CP2A.260605.016`), security patch 2026-10-01 |
 | Target | LineageOS 24.0 (Android 17), release config `cp2a` |
 
-## Approach (stage 1)
-Xiaomi hasn't published kernel source for madrid yet, and LineageOS has no CAF support for the `art`
-platform. So this tree builds only the **LineageOS userspace** (`system`, `system_ext`, `product`).
+## Approach
+Xiaomi has not published kernel source for madrid, and LineageOS has no CAF support for the `art`
+platform. This tree builds only the **LineageOS userspace** (`system`, `system_ext`, `product`).
 Everything else stays stock HyperOS 4:
 
-- boot chain: `boot` (GKI), `init_boot`, `vendor_boot` (4K + 16K-page module ramdisks + recovery), `dtbo`
-- `super`: stock `vendor`, `odm` (camera stack), `vendor_dlkm`, `system_dlkm`, `mi_ext`
+- boot chain: `boot` (GKI), `init_boot`, `dtbo`, `vbmeta` — untouched
+- `vendor_boot` — stock, except the first-stage `fstab.qcom` (see "Flashing")
+- `super`: stock `vendor`, `odm`, `vendor_dlkm`, `system_dlkm`, `mi_product`; `mi_ext` is empty
 
-The stock vendor is already Android 17 (built on `CP2A`), so it matches LineageOS 24.0 directly.
+## What works (tested on the one phone)
+Calls, VoLTE, video calls, SMS, mobile data, Wi-Fi, fingerprint, the nine cameras (through
+Aperture), Bluetooth audio, charge limit with the shield icon, SELinux enforcing, and the rear
+screen through **Mi Control** (`MiControl/`): clock, camera viewfinder for photos, double tap to
+wake and sleep, cover to turn off, camera and video buttons, notifications, media controls.
 
-`hardware/qcom-caf/common` needs one patch that treats `art` as the UM 6.12 (sm8850) family for now
-(`patches/`).
+## Known issues and limits
+- Not tested: 5G, NFC, overnight battery drain, stock recovery with the patched `vendor_boot`.
+- aptX Adaptive is not offered (the codec is dropped; see `patches/packages_modules_Bluetooth`).
+- A Bluetooth connect started from the phone after re-pairing is unconfirmed.
+- The LineageOS Updater app is present, but there are no OTA updates.
+- No custom recovery exists for this device.
+- An unlocked bootloader means no Play Integrity device verdict. Nothing is spoofed.
+- A plain `m` build signs the APEX modules with the public AOSP test keys. Set up your own APEX
+  keys if that matters to you.
+- Two inert files still name the Magic Rear package used by earlier test builds
+  (`configs/sysconfig/magicrear.xml`, `rear/madrid-rear-default-permissions.xml`, and one
+  `seapp_contexts` line). They are kept only so the tree reproduces the released image.
+
+## What is in this tree
+| Path | |
+|---|---|
+| `MiControl/` | the device's control app and rear-screen UI (platform signed, system uid) |
+| `rear/input/` | reads the rear touch panel while that display is off, for Mi Control |
+| `health/` | charging control (limit mode over the kernel's `smart_charge/soc_limit`) |
+| `touch/` | touch mode helper |
+| `radio.mk`, `radio/` | call audio and IMS: telephony libraries from source, a telephony stub copied from LineageOS `hardware/xiaomi`, and stock Qualcomm files that you import yourself |
+| `sepolicy/` | policy for the above |
+| `overlays/`, `overlay/` | resource overlays (screen, SystemUI, telephony, carrier config) |
+| `patches/` | changes to repos that are not forked (below) |
+| `scripts/` | import scripts, `build_super.sh`, `release_gate.sh` |
+
+### Patches (`patches/apply-patches.sh`)
+| Repo | Change |
+|---|---|
+| `hardware/qcom-caf/common` | treat `art` as the UM 6.12 family |
+| `frameworks/base` | trust Xiaomi's platform certificate for platform signature permissions, only for apps on the stock `vendor`/`odm` partitions (digest in `ro.lineage.vendor_platform_cert`); no lock-screen clock on the rear panel; display layout configuration read from `/product`; a sleeping second display no longer delays transitions on the main one; charge-limit shield icon |
+| `frameworks/av` | skip audio ports, routes, attributes and encodings of the stock audio HAL that this framework does not know instead of rejecting the whole configuration; read Xiaomi's 0..150 volume curves correctly |
+| `packages/modules/Bluetooth` | A2DP provider codec fix; drop codecs whose capabilities overflow the AVDTP buffer |
+| `system/sepolicy` | rules the stock vendor policy lacks (`madrid_vendor_fixes.cil`) |
+| `packages/apps/Dialer` | video call surface size |
+| `packages/apps/Aperture` | tells Mi Control the camera mode (photo or video) |
+
+The `frameworks/base` certificate change widens trust on purpose: read it before you reuse it.
+
+## Proprietary files
+Xiaomi's and Qualcomm's files are **not** in this repository. Take them from your own copy of
+Global `OS4.0.5.0.XEOMIXM` (unpack `super` from Xiaomi's fastboot ROM with `lpunpack`, then the
+EROFS images with `fsck.erofs --extract`):
+
+```
+bash device/xiaomi/madrid/scripts/import_stock_configs.sh <stock product dir>
+bash device/xiaomi/madrid/scripts/import_stock_radio.sh   <stock system_ext dir> <stock system dir>
+```
+The first copies the two panel brightness configs (`proprietary-files.txt`) and adds the rear
+panel's auto-brightness curve. The second copies the telephony and IMS files
+(`proprietary-files-radio.txt`) into `radio/blobs` and checks them against `radio/blobs.sha256`.
 
 ## Build
 ```
@@ -32,30 +86,54 @@ curl -Lo .repo/local_manifests/madrid.xml \
   https://raw.githubusercontent.com/IronShing/android_device_xiaomi_madrid/lineage-24.0/manifest/madrid.xml
 repo sync -c -j8
 bash device/xiaomi/madrid/patches/apply-patches.sh
+bash device/xiaomi/madrid/scripts/import_stock_configs.sh <stock product dir>
+bash device/xiaomi/madrid/scripts/import_stock_radio.sh   <stock system_ext dir> <stock system dir>
 source build/envsetup.sh
-lunch lineage_madrid-cp2a-userdebug
+lunch lineage_madrid-cp2a-user
 m systemimage systemextimage productimage
 ```
-Before building, import the stock config files this tree needs (the two display brightness configs).
-Xiaomi's files are not kept in this repository:
-```
-bash device/xiaomi/madrid/scripts/import_stock_configs.sh <unpacked stock product partition>
-```
-Then repack `super` with `scripts/build_super.sh` (`lpmake`): our system/system_ext/product plus the stock partitions from the
-official fastboot ROM (`madrid_images_OS4.0.24.0.XEOCNXM_20261009.0000.00_17.0_cn_14998967e9.tgz`).
-Virtual A/B, 3 metadata slots, group `qti_dynamic_partitions` 18779996160 bytes, super 18790481920 bytes.
+The patches were made against the LineageOS 24.0 sources of late December 2026; later sources
+may need them rebased.
 
-## Roadmap
-- [x] Stock firmware survey, tree skeleton, system-side build
-- [ ] Offline vendor sepolicy CIL validation against our system policy
-- [x] Screen settings from stock: cutouts, corner radii, auto-brightness curve, brightness configs for both panels,
-      rear touch orientation (built, not checked on hardware)
-- [ ] First boot on hardware
-- [ ] Display: stock composer3 is V5, LOS caf sm8850 display is V4
-- [ ] Xiaomi features: touchfeature, displayfeature, fingerprint (Goodix udfps + FPC), rear display, haptics
-- [ ] KernelSU GKI kernel built from AOSP `android17-6.18`
+Switches (environment variables):
+- `MADRID_GAPPS=true` — include MindTheGapps. Put
+  <https://github.com/MindTheGapps/vendor_gapps> (branch `cinnamonbun`) in `vendor/gapps` first.
+  Run `m installclean` as its own command when you switch variants.
+- `MADRID_RELEASE=true` — marks a build meant for other people; refuses the test switch below.
+- `MADRID_TEST_ADB_KEYS=<file inside the source tree>` — test builds only: pre-authorised adb.
+  Never give such an image to anyone.
+
+Sign with your own keys (`vendor/lineage-priv/keys`); a build signed with the public test keys
+is not safe to use.
+
+### Pack and check
+```
+bash device/xiaomi/madrid/scripts/build_super.sh out/target/product/madrid <dir with stock *_a.img> super.img
+bash device/xiaomi/madrid/scripts/release_gate.sh out/target/product/madrid
+```
+`build_super.sh` packs our three images with the stock `vendor_a`, `odm_a`, `vendor_dlkm_a`,
+`system_dlkm_a`, `mi_product_a` and a 4096-byte empty `mi_ext_a` (virtual A/B, 3 metadata slots,
+group 18779996160 bytes, super 18790481920 bytes). `release_gate.sh` checks the build type, the
+signing certificate, leftover adb keys, and that every privileged app has its permission
+allowlist: a missing allowlist entry is a boot loop.
+
+Validate the combined SELinux policy offline (`secilc`) against the stock vendor and odm policy
+before you flash: the phone compiles it at every boot and a failure there is a boot loop too.
+
+## Flashing
+Read all of this first. A mistake here can leave the phone unbootable.
+
+- Bootloader unlocked, phone on Global `OS4.0.5.0.XEOMIXM`. Other firmware versions are untested.
+- `vendor_boot`: take the stock image and change only `first_stage_ramdisk/fstab.qcom`: remove
+  `avb=…` from the `system`, `system_ext`, `product` and `mi_ext` lines, and change the `vendor`
+  lines from `avb=vbmeta` to `avb=vbmeta_system`. Leave everything else as it is.
+- From fastboot, slot `a`: flash `vendor_boot`, flash `super`, erase `metadata` and `userdata`,
+  reboot. This erases the phone.
+- **Never** flash a modified `vbmeta` or use `--disable-verity` / `--disable-verification`: this
+  bootloader rejects it and marks the slot unbootable.
+- **Never** relock the bootloader, and never run Xiaomi's `flash_all_lock` script.
+- Back to stock: Xiaomi's fastboot ROM for the same or a newer version with `flash_all.sh`.
+  Never an older or another region's ROM (anti-rollback).
 
 ## Credits
-- LineageOS
-- [lolipuru](https://github.com/lolipuru): Xiaomi SM8850 LineageOS 24.0 trees, used as a reference
-- [NekoWannn](https://github.com/NekoWannn/uefi-hongkong): 18 Pro (hongkong) firmware research
+See [CREDITS.md](CREDITS.md).

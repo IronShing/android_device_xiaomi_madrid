@@ -1,0 +1,13 @@
+# Started by its first connection (the rear display service asking for touch events).
+# The socket is open to every uid on purpose: which domain may connect is the policy's to say
+# (sepolicy/private/madrid_rear.te), and that is the rear display service alone.
+service madrid_rear_input /system_ext/bin/madrid_rear_input
+    class late_start
+    user system
+    group system input
+    socket rear_input stream 0666 system system
+    disabled
+    oneshot
+
+on property:sys.boot_completed=1
+    start madrid_rear_input

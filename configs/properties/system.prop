@@ -1,2 +1,75 @@
 # Display density (stock ro.sf.lcd_density=480)
 ro.sf.lcd_density=480
+
+# Rear display (DSI-2, port 148) is mounted rotated: stock SurfaceFlinger shows its
+# framebuffer as ROTATION_90 (stock prop ro.vendor.mi_sf.secondary_display_orientation=1)
+ro.surface_flinger.secondary_display_orientation=ORIENTATION_90
+
+# Camera: read by the stock vendor HAL, set in stock system/build.prop
+vendor.camera.support.mivi=true
+
+# Xiaomi identity props the stock vendor reads; on stock they come from the mi_ext build.prop,
+# which is empty here. Values = Global OS4.0.5.0.XEOMIXM on this unit.
+ro.miui.build.region=global
+ro.miui.region=US
+ro.miui.cust_variant=us
+ro.product.mod_device=madrid_global
+ro.mi.os.logs.romtype=commercial
+ro.mi.os.soc.vendor=qcom
+ro.mi.os.version.code=4
+ro.mi.os.version.name=OS4.0
+ro.mi.os.version.incremental=OS4.0.5.0.XEOMIXM
+ro.mi.xms.version.incremental=D01
+ro.fota.oem=Xiaomi
+
+# Keep the merged device name stable now that the product partition says "miproduct"
+ro.product.device=madrid
+
+# Vendor-enhanced framework marker (stock system build.prop has it). Vendor libs call
+# isRunningWithVendorEnhancedFramework(); without it CamX/CHI loads the *_gsi.xml logical camera table
+# and Xiaomi's role mapping finds only 3PartSat -> 3 of 9 cameras, "Camera not initialized".
+ro.vendor.qti.va_aosp.support=1
+
+# Radio / data properties the stock system and product partitions set for the vendor RIL and data stack
+persist.vendor.cne.feature=1
+ro.vendor.use_data_netmgrd=true
+persist.vendor.data.mode=concurrent
+persist.vendor.radio.atfwd.start=true
+persist.vendor.radio.hidl_dev_service=true
+persist.vendor.radio.enable_temp_dds=true
+ro.vendor.radio.5g=3
+ro.vendor.radio.features_common=3
+ro.vendor.radio.fastdormancy=true
+
+# Media (stock system build.prop)
+media.settings.xml=/vendor/etc/media_profiles_vendor.xml
+vendor.mm.enable.qcom_parser=16777215
+
+# SHA-256 of the Xiaomi platform certificate that signs the stock /vendor and /odm apps (TxPwrAdmin,
+# CneApp, IWlanService, ...). frameworks/base AppIdPermissionPolicy grants them platform signature
+# permissions (vendor/odm partitions only); without it TxPwrAdmin crash-loops while the mic records.
+ro.lineage.vendor_platform_cert=c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025
+
+# Rear display helper default: set in device.mk (differs between private and release builds)
+
+# Bluetooth: classic profiles. Stock sets these in /product and /system_ext build.prop, which
+# LineageOS replaces; without them only the LE audio profiles start and a headset pairs, shows
+# "no profiles" and drops after 8 s (found 12-26 with FreeBuds Pro 4).
+bluetooth.device.class_of_device=90,2,12
+bluetooth.core.le.max_number_of_concurrent_connections=10
+bluetooth.profile.a2dp.source.enabled=true
+bluetooth.profile.avrcp.target.enabled=true
+bluetooth.profile.avrcp.controller.enabled=false
+bluetooth.profile.bas.client.enabled=true
+bluetooth.profile.gatt.enabled=true
+bluetooth.profile.hfp.ag.enabled=true
+bluetooth.profile.hid.device.enabled=true
+bluetooth.profile.hid.host.enabled=true
+bluetooth.profile.map.server.enabled=true
+bluetooth.profile.opp.enabled=true
+bluetooth.profile.pan.nap.enabled=true
+bluetooth.profile.pan.panu.enabled=true
+bluetooth.profile.pbap.server.enabled=true
+
+# Rear touch config is right from this build on: Magic Rear stops correcting it itself.
+ro.madrid.rear_touch_native=1

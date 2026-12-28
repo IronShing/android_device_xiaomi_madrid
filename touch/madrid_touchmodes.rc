@@ -1,0 +1,9 @@
+service madrid_touchmodes /system_ext/bin/madrid_touchmodes
+    class late_start
+    user system
+    group system
+    oneshot
+    disabled
+
+on property:sys.boot_completed=1
+    start madrid_touchmodes

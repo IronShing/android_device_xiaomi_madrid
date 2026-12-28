@@ -1,0 +1,21 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Charging control for madrid. Lives in system_ext because this port ships the stock vendor
+// image unchanged, so the usual vendor.lineage.health-service.default has nowhere to go.
+cc_binary {
+    name: "vendor.lineage.health-service.madrid",
+    system_ext_specific: true,
+    relative_install_path: "hw",
+    init_rc: ["vendor.lineage.health-service.madrid.rc"],
+    vintf_fragments: ["vendor.lineage.health-service.madrid.xml"],
+    srcs: ["service.cpp"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+        "vendor.lineage.health-V2-ndk",
+    ],
+}

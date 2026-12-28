@@ -13,6 +13,7 @@
     <dimen name="rounded_corner_radius_bottom">172.0px</dimen>
 
     <!-- Rear display -->
+    <dimen name="secondary_rounded_corner_radius">101.0px</dimen>
     <dimen name="secondary_rounded_corner_radius_top">101.0px</dimen>
     <dimen name="secondary_rounded_corner_radius_bottom">101.0px</dimen>
 </resources>

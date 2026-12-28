@@ -18,7 +18,7 @@ $(call inherit-product, device/xiaomi/madrid/device.mk)
 PRODUCT_DEVICE := madrid
 PRODUCT_NAME := lineage_madrid
 PRODUCT_BRAND := Xiaomi
-PRODUCT_MODEL := M154FF
+PRODUCT_MODEL := 2611FPNFAG
 PRODUCT_MANUFACTURER := Xiaomi
 
 PRODUCT_BUILD_PROP_OVERRIDES += \
@@ -29,7 +29,7 @@ PRODUCT_BUILD_PROP_OVERRIDES += \
 PRODUCT_SYSTEM_EXT_PROPERTIES += \
     ro.product.marketname=Xiaomi 18 Pro Max
 
-BUILD_FINGERPRINT := Xiaomi/madrid/madrid:17/CQ2A.260712.001-CP2A.260605.016/OS4.0.24.0.XEOCNXM:user/release-keys
+BUILD_FINGERPRINT := Xiaomi/madrid_global/madrid:17/CP2A.260605.016/OS4.0.5.0.XEOMIXM:user/release-keys
 
 # GMS
 PRODUCT_GMS_CLIENTID_BASE := android-xiaomi

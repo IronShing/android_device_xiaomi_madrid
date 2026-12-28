@@ -1,0 +1,18 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Reads the touchscreens' raw events for the rear display service. An app may not open
+// /dev/input; this small reader may, and only that service may connect to its socket.
+cc_binary {
+    name: "madrid_rear_input",
+    system_ext_specific: true,
+    init_rc: ["madrid_rear_input.rc"],
+    srcs: ["main.cpp"],
+    shared_libs: [
+        "libbase",
+        "libcutils",
+    ],
+}

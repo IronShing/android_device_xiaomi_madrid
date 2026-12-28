@@ -1,0 +1,6 @@
+service madrid_lineage_health /system_ext/bin/hw/vendor.lineage.health-service.madrid
+    class hal
+    user system
+    # root as a second group: soc_limit is 0664 root:root, and the kernel recreates it so at
+    # every boot (found on test15: as system:system the write was refused).
+    group system root

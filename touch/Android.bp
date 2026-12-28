@@ -1,0 +1,18 @@
+//
+// Copyright (C) 2026 The LineageOS Project
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+
+// Sets the Xiaomi touch modes the stock framework sets (fingerprint finger-down reporting and
+// double tap to wake). Runs once after boot in its own domain.
+cc_binary {
+    name: "madrid_touchmodes",
+    system_ext_specific: true,
+    init_rc: ["madrid_touchmodes.rc"],
+    srcs: ["main.cpp"],
+    shared_libs: [
+        "libbase",
+        "libbinder_ndk",
+    ],
+}

@@ -12,4 +12,16 @@
 
     <!-- Rear display: the area beside the camera island. -->
     <string name="config_secondaryBuiltInDisplayCutout" translatable="false">M -488,0 L -488,596 L -192,596 L -192,0 Z @bind_left_cutout</string>
+    <!-- Unique ids of the two built-in displays (front, rear). Without this the per-display
+         cutout and rounded-corner arrays are never selected and the rear display gets the
+         front display's values. -->
+    <string-array name="config_displayUniqueIdArray" translatable="false">
+        <item>"local:4630946245184196243"</item>
+        <item>"local:4630946245184196244"</item>
+    </string-array>
+
+    <!-- Rear screen: own content only, like stock (it was mirroring the front and SurfaceFlinger paced
+         frames from it). Apps reach it through Presentation, as the stock camera does. -->
+    <bool name="config_localDisplaysMirrorContent">false</bool>
+    <bool name="config_allowPresentationOnInternalDisplay">true</bool>
 </resources>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Charging control on by default, in limit mode, at 70% (the owner's number; the
+         NX809J ships 80). Served by vendor.lineage.health-service.madrid. -->
+    <bool name="config_chargingControlEnabled">true</bool>
+    <integer name="config_defaultChargingControlMode">3</integer>
+    <integer name="config_defaultChargingControlLimit">70</integer>
+</resources>

@@ -1,0 +1,1 @@
+genfscon sysfs /devices/platform/soc/soc:smart_charge/soc_limit    u:object_r:sysfs_madrid_charge_limit:s0

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Runtime permissions the Rear Display Service needs without a prompt (it has no screen to ask on). -->
+<exceptions>
+    <exception package="dev.kb896.aiusage.system">
+        <!-- Bluetooth quick tile on the rear display -->
+        <permission name="android.permission.BLUETOOTH_CONNECT" fixed="false"/>
+    </exception>
+</exceptions>

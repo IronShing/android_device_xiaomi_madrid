@@ -6,4 +6,10 @@
 <resources>
     <!-- Stock HyperOS 4 value (madrid). Needs checking on hardware. -->
     <dimen name="rounded_corner_content_padding">100.0px</dimen>
+
+    <!-- Microns per pixel of the main panel, which sizes the lock-screen fingerprint icon
+         (iconSize = 6000 µm / pixel_pitch). AOSP's default is -1, which collapses the icon
+         into a clipped white blob over its circle. The panel reports xDpi 419.1694:
+         25400 / 419.1694 = 60.6. Same fix as on the NX809J. -->
+    <item name="pixel_pitch" format="float" type="dimen">60.6</item>
 </resources>

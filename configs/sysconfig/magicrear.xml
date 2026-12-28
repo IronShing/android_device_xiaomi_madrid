@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rear panel's poll service must not be stopped by battery optimisation (the app's own
+     "No battery restrictions" setup step). -->
+<config>
+    <allow-in-power-save package="dev.kb896.aiusage" />
+</config>

@@ -89,7 +89,7 @@ TARGET_NO_RECOVERY := true
 include device/qcom/sepolicy_vndr/SEPolicy.mk
 
 # Security patch (stock vendor)
-VENDOR_SECURITY_PATCH := 2026-09-01
+VENDOR_SECURITY_PATCH := 2026-10-01
 BOOT_SECURITY_PATCH := $(VENDOR_SECURITY_PATCH)
 
 # Verified boot: vbmeta_system for our images; vbmeta is flashed with verification disabled.
@@ -100,3 +100,13 @@ BOARD_AVB_VBMETA_SYSTEM_ALGORITHM := SHA256_RSA4096
 BOARD_AVB_VBMETA_SYSTEM_KEY_PATH := external/avb/test/data/testkey_rsa4096.pem
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX := $(PLATFORM_SECURITY_PATCH_TIMESTAMP)
 BOARD_AVB_VBMETA_SYSTEM_ROLLBACK_INDEX_LOCATION := 2
+
+# Stock vendor fstab bind-mounts /mnt/vendor/mi_ext -> /mi_ext (nofail); Xiaomi init also uses /mi_product
+BOARD_ROOT_EXTRA_FOLDERS += mi_ext mi_product
+
+# Labels for the Xiaomi properties below (configs/properties/system.prop)
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += $(DEVICE_PATH)/sepolicy/private
+
+# ro.product.product.device must read "miproduct" like stock (several stock camera libs read it),
+# which duplicates the generated line in /product/etc/build.prop
+BUILD_BROKEN_DUP_SYSPROP := true

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<carrier_config_list>
+    <!-- Zain Kuwait (419-02): AOSP has no entry, so VoLTE stays off and SMS over IMS never arrives.
+         Verified at runtime on 2026-12-25: IMS registers on LTE once this is true. -->
+    <carrier_config mcc="419" mnc="02">
+        <boolean name="carrier_volte_available_bool" value="true" />
+        <!-- Wi-Fi calling: as stock HyperOS sets for this phone and carrier
+             (CarrierStudioCarrierConfig assets/device/madrid/res/xml/vendor_device.xml). -->
+        <boolean name="carrier_wfc_ims_available_bool" value="true" />
+    </carrier_config>
+    <!-- Every carrier: video calling (ViLTE) offered. AOSP and stock HyperOS allow it per carrier
+         only; the owner wants it everywhere (2026-12-27), as the NX809J builds do. The network
+         still decides: where a carrier has no ViLTE the call is set up as voice.
+         Two-way video proven on Zain Kuwait with the stock imsvtdaemon this ROM ships.
+         Never enable on a build without imsvtdaemon: a video call then freezes telephony. -->
+    <carrier_config>
+        <boolean name="carrier_vt_available_bool" value="true" />
+    </carrier_config>
+</carrier_config_list>

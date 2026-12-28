@@ -1,0 +1,61 @@
+diff --git a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
+index 29684b5ca5..550a53a550 100644
+--- a/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
++++ b/system/audio_hal_interface/aidl/a2dp/a2dp_provider_info.cc
+@@ -188,8 +188,29 @@ static std::optional<btav_a2dp_codec_index_t> assignSinkCodecIndex(
+   }
+ }
+ 
++// madrid: a codec whose capabilities do not fit the AVDTP codec information element
++// (AVDT_CODEC_SIZE bytes: 3 header bytes, plus 6 for a vendor codec) overflows the stack buffer in
++// A2dpCodecConfigExt and aborts the whole stack at start-up. The Qualcomm HAL reports
++// aptX Adaptive that way. Drop such codecs instead of crashing.
++static std::vector<CodecInfo> dropOversizedCodecs(std::vector<CodecInfo> codecs) {
++  std::erase_if(codecs, [](CodecInfo const& codec) {
++    if (codec.transport.getTag() != CodecInfo::Transport::a2dp) {
++      return false;
++    }
++    size_t header = codec.id.getTag() == CodecId::vendor ? 9 : 3;
++    size_t size = codec.transport.get<CodecInfo::Transport::a2dp>().capabilities.size();
++    if (header + size > AVDT_CODEC_SIZE) {
++      log::warn("dropping codec {}: {} capability bytes do not fit", codec.name, size);
++      return true;
++    }
++    return false;
++  });
++  return codecs;
++}
++
+ ProviderInfo::ProviderInfo(std::vector<CodecInfo> source_codecs, std::vector<CodecInfo> sink_codecs)
+-    : source_codecs(std::move(source_codecs)), sink_codecs(std::move(sink_codecs)) {
++    : source_codecs(dropOversizedCodecs(std::move(source_codecs))),
++      sink_codecs(dropOversizedCodecs(std::move(sink_codecs))) {
+   btav_a2dp_codec_index_t ext_source_index = BTAV_A2DP_CODEC_INDEX_SOURCE_EXT_MIN;
+   for (size_t i = 0; i < this->source_codecs.size(); i++) {
+     auto& codec = this->source_codecs[i];
+diff --git a/system/btif/co/bta_av_co.cc b/system/btif/co/bta_av_co.cc
+index 9750e8cf04..c86cd0ae17 100644
+--- a/system/btif/co/bta_av_co.cc
++++ b/system/btif/co/bta_av_co.cc
+@@ -1075,12 +1075,16 @@ BtaAvCo::GetProviderCodecConfiguration(BtaAvCoPeer* p_peer) {
+       user_preferred_codec_id = a2dp_codec_config->codecId();
+     }
+   } else {
+-    if (!::bluetooth::audio::a2dp::provider::supports_codec(a2dp_codec_config->codecIndex())) {
+-      log::debug("User preferred codec not supported by the provider: {}",
+-                 a2dp_codec_user_config.codec_type);
+-      return std::nullopt;
++    // madrid: the top-priority codec here is the software LHDC v5, which the audio HAL does not
++    // provide. Returning no configuration for that left a peer with only SBC and AAC (both
++    // HAL-provided on this device) with no codec at all whenever the phone opened the stream.
++    // Ask the provider without a preference instead.
++    if (::bluetooth::audio::a2dp::provider::supports_codec(a2dp_codec_config->codecIndex())) {
++      user_preferred_codec_id = a2dp_codec_config->codecId();
++    } else {
++      log::info("User preferred codec not supported by the provider: {}",
++                a2dp_codec_user_config.codec_type);
+     }
+-    user_preferred_codec_id = a2dp_codec_config->codecId();
+   }
+ 
+   // Pass all gathered codec capabilities to the provider

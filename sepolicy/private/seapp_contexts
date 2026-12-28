@@ -1,0 +1,2 @@
+# Rear display service: see madrid_rear.te.
+user=_app seinfo=platform name=dev.kb896.aiusage.system domain=madrid_rear_app type=app_data_file levelFrom=user

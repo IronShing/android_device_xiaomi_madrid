@@ -1,0 +1,4 @@
+/(system_ext|system/system_ext)/bin/hw/vendor\.lineage\.health-service\.madrid    u:object_r:madrid_charging_exec:s0
+/(system_ext|system/system_ext)/bin/madrid_touchmodes    u:object_r:madrid_touchmodes_exec:s0
+/(system_ext|system/system_ext)/bin/madrid_rear_input    u:object_r:madrid_rear_input_exec:s0
+/dev/socket/rear_input    u:object_r:madrid_rear_input_socket:s0

@@ -1,0 +1,2 @@
+// The rear display's touch reader lives in rear/input. The rear display's UI is Mi Control
+// (MiControl/). Earlier test builds shipped Magic Rear here as a prebuilt; see CREDITS.md.

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rear panel (port 148, 976 x 596) is its own display group, as on HyperOS: it sleeps and
+     wakes separately from the main panel (power group 1), so waking or dozing the front does
+     not light the back. Loaded from /product by a frameworks/base change (DeviceStateToLayoutMap). -->
+<layouts>
+    <layout>
+        <state>0</state>
+        <display enabled="true" defaultDisplay="true">
+            <address>4630946245184196243</address>
+        </display>
+        <display enabled="true" displayGroup="rear">
+            <address>4630946245184196244</address>
+        </display>
+    </layout>
+</layouts>

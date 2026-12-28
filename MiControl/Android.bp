@@ -1,0 +1,27 @@
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// Mi Control: the device's own control app (the counterpart of RedMagic Control on NX809J).
+// Runs as the system user, persistent; drives the rear display itself (clock, notifications,
+// media, the camera's viewfinder for the people being photographed, double tap to wake).
+android_app {
+    name: "MiControl",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    system_ext_specific: true,
+    optimize: { enabled: false },
+    dex_preopt: { enabled: false },
+    required: ["privapp-permissions-com.madrid.micontrol.xml"],
+}
+
+// Without this list the phone does not boot: see the file.
+prebuilt_etc {
+    name: "privapp-permissions-com.madrid.micontrol.xml",
+    src: "privapp-permissions-com.madrid.micontrol.xml",
+    sub_dir: "permissions",
+    system_ext_specific: true,
+}

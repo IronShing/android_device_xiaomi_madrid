@@ -1,0 +1,4 @@
+# TEST BUILDS ONLY (MADRID_TEST_ADB_KEYS). Enables adb on a freshly wiped /data so a first boot
+# can be debugged without touching the screen. Never ship an image built with this.
+on post-fs-data
+    setprop persist.sys.usb.config adb
