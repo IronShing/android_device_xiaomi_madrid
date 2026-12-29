@@ -677,6 +677,25 @@ index 6a629ec7bb7f7..16dccc1c82678 100644
          pendingAction?.also { applicationScope.launch { it.invoke(result) } }
          pendingAction = null
      }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+index fa19e2926c4dc..156f46cf6150f 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/notification/stack/StackScrollAlgorithm.java
+@@ -907,6 +907,14 @@ public class StackScrollAlgorithm {
+                 continue;
+             }
+             ExpandableViewState viewState = row.getViewState();
++            if (pulsingRow != null && ambientState.isDozing()) {
++                // On the dozing screen the rows have no background and all sit at the same
++                // position, so a second pulsing row would be drawn through the first one.
++                // Show only the top one. (isFullyHidden() is no use here: the hide amount
++                // drops to 0 for as long as a row pulses.)
++                viewState.hidden = true;
++                continue;
++            }
+             viewState.hidden = false;
+             pulsingRow = row;
+         }
 diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
 index 17b486fa5abe1..62814f77b2dce 100644
 --- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
@@ -1053,6 +1072,54 @@ index 05b76d05528f4..71968b5a97499 100644
      }
  
      public void dumpLocked(IndentingPrintWriter ipw) {
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index 061bb38fd5e9f..40a1c0365a8a7 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -857,6 +857,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+ 
+     // Lineage additions
+     private static final int MSG_TOGGLE_TORCH = 100;
++    private static final long SIDE_KEY_DOUBLE_PRESS_MS = 400;
++    private long mSideKeyLastDown;
+     private static final int MSG_CAMERA_LONG_PRESS = 101;
+ 
+     private CameraManager mCameraManager;
+@@ -6012,6 +6014,26 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 }
+                 break;
+             }
++            case KeyEvent.KEYCODE_MACRO_1: {
++                // A device's spare side key (madrid: the "AI" key, mapped in gpio-keys.kl).
++                // A double press toggles the torch; the key is not passed to apps.
++                if (SystemProperties.getBoolean("persist.sys.side_key_torch",
++                        SystemProperties.getBoolean("ro.config.side_key_torch", false))) {
++                    if (down && event.getRepeatCount() == 0) {
++                        final long now = event.getEventTime();
++                        if (now - mSideKeyLastDown <= SIDE_KEY_DOUBLE_PRESS_MS) {
++                            mSideKeyLastDown = 0;
++                            mHandler.removeMessages(MSG_TOGGLE_TORCH);
++                            mHandler.sendMessage(mHandler.obtainMessage(MSG_TOGGLE_TORCH));
++                        } else {
++                            mSideKeyLastDown = now;
++                        }
++                    }
++                }
++                // As for the other macro keys: never passed to apps.
++                result &= ~ACTION_PASS_TO_USER;
++                break;
++            }
+             case KeyEvent.KEYCODE_STEM_PRIMARY: {
+                 if (down && event.getRepeatCount() == 0 && (result & ACTION_PASS_TO_USER) == 0) {
+                     // We've decided not to pass key to user at queueing stage. Make the gesture
+@@ -6052,7 +6074,6 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 result &= ~ACTION_PASS_TO_USER;
+                 break;
+             }
+-            case KeyEvent.KEYCODE_MACRO_1:
+             case KeyEvent.KEYCODE_MACRO_2:
+             case KeyEvent.KEYCODE_MACRO_3:
+             case KeyEvent.KEYCODE_MACRO_4:
 diff --git a/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java b/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java
 index 7ddb61e5ca52d..f90553e92448e 100644
 --- a/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java

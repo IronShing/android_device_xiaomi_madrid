@@ -18,6 +18,8 @@ adapted or learned from another project, and repeat the relevant lines in any pu
 - **NX809J port** (own work) — the Evolution X branch's Dialer, Launcher3, LatinIME, privacy
   guard, screenshot-to-clipboard and VoIP recorder changes are ported from our RedMagic 11 Pro
   tree. <https://github.com/IronShing>
+- **microG** — the microG variant ships the project's unmodified release APKs (Apache-2.0),
+  which are downloaded separately. <https://github.com/microg/GmsCore>
 - **Shizuku** (RikkaApps) — the user-service pattern the built-in rear shell follows.
   <https://github.com/RikkaApps/Shizuku>
 - **Qualcomm / Xiaomi** — proprietary telephony, IMS and vendor components taken unmodified from

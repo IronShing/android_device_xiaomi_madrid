@@ -147,7 +147,7 @@ public class CallMonitorService extends Service {
                 String c = CallNotifPeek.peekTitle(this, pkg, 2000);
                 if (c != null && !c.isEmpty()) {
                     contact = Util.fileSafe(c);
-                    Log.i(TAG, "call with: " + contact);
+                    Log.i(TAG, "call contact resolved");
                     notif().notify(NOTIF, buildNotif());
                     return;
                 }

@@ -114,8 +114,9 @@ public class CallNotifPeek extends NotificationListenerService {
             if (Notification.CATEGORY_CALL.equals(n.category)) score += 4;
             if ((n.flags & Notification.FLAG_ONGOING_EVENT) != 0) score += 2;
             if (ex.containsKey(Notification.EXTRA_CALL_PERSON)) score += 1;
-            Log.d(TAG, "notif " + pkg + " cat=" + n.category + " title=" + title + " text=" + text
-                    + " -> " + name + " score " + score);
+            // No titles, texts or names in the log: "Capture log" saves logcat to a file.
+            Log.d(TAG, "notif " + pkg + " cat=" + n.category + " hasTitle=" + (title != null)
+                    + " hasText=" + (text != null) + " score " + score);
             if (score > bestScore) { bestScore = score; best = name.trim(); }
         }
         return best;

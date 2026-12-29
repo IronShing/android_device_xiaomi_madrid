@@ -1,0 +1,20 @@
+diff --git a/res/values/styles.xml b/res/values/styles.xml
+index 33a71dda4..6aa0c4917 100644
+--- a/res/values/styles.xml
++++ b/res/values/styles.xml
+@@ -225,11 +225,13 @@
+     </style>
+ 
+     <style name="TextAppearance.DigitalAppWidget.TextClockPrimary.TransparentDarkBg">
+-        <item name="android:textColor">?attr/colorPrimaryContainer</item>
++        <!-- madrid: on a dark wallpaper the dynamic container colour can be nearly as dark as
++             the wallpaper. With no background behind it the clock follows the label: white. -->
++        <item name="android:textColor">@color/widget_label_color</item>
+     </style>
+ 
+     <style name="TextAppearance.DigitalAppWidget.TextClockPrimary.TransparentLightBg">
+-        <item name="android:textColor">?attr/colorPrimaryContainer</item>
++        <item name="android:textColor">@color/widget_label_color_dark</item>
+     </style>
+ 
+     <style name="TextAppearance.DigitalAppWidget.TextClockPrimary.DarkBg">

@@ -58,6 +58,13 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/idc/Xiaomi_Touch_Input_1.idc:$(TARGET_COPY_OUT_PRODUCT)/usr/idc/Xiaomi_Touch_Input_1.idc
 
+# Side "AI" key: mapped to MACRO_1; a double press toggles the torch
+# (persist.sys.side_key_torch overrides).
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/keylayout/gpio-keys.kl:$(TARGET_COPY_OUT_PRODUCT)/usr/keylayout/gpio-keys.kl
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.config.side_key_torch=true
+
 # Soong namespaces
 PRODUCT_SOONG_NAMESPACES += \
     $(LOCAL_PATH)

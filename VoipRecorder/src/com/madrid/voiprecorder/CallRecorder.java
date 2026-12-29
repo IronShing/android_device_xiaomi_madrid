@@ -111,7 +111,7 @@ final class CallRecorder {
 
         worker = new Thread(this::loop, "voiprec-capture");
         worker.start();
-        Log.i(TAG, "recording -> " + outFile);
+        Log.i(TAG, "recording started");
         return true;
     }
 
@@ -163,7 +163,7 @@ final class CallRecorder {
             if (dataBytes == 0) {
                 // Nothing came through either capture (e.g. a modem call, whose audio never
                 // passes AudioFlinger): keep no header-only file around.
-                Log.w(TAG, "no audio captured, discarding " + outFile);
+                Log.w(TAG, "no audio captured, discarding the file");
                 outFile.delete();
             }
         }

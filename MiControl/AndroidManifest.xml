@@ -8,6 +8,7 @@
          WRITE_SECURE_SETTINGS, WATCH_APPOPS, BROADCAST_CLOSE_SYSTEM_DIALOGS) are also listed in
          privapp-permissions-com.madrid.micontrol.xml: a privileged app with one missing there
          stops the boot. Add a line there for every new privileged permission. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW" />

@@ -1,0 +1,5 @@
+# madrid side keys (gpio-keys): volume up, and the "AI" key (scan code 0x2b1, which the
+# generic layout does not map). MACRO_1 is handled in PhoneWindowManager: a double press
+# toggles the torch when ro.config.side_key_torch is set.
+key 115   VOLUME_UP
+key 689   MACRO_1

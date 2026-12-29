@@ -187,6 +187,12 @@ public class PrivacyPromptActivity extends Activity {
                 .create();
         mDialog.setCanceledOnTouchOutside(true);
         mDialog.show();
+        // Another app's overlay must not cover or redirect the Allow / Block choice.
+        try {
+            getWindow().setHideOverlayWindows(true);
+            mDialog.getWindow().setHideOverlayWindows(true);
+            mDialog.getWindow().getDecorView().setFilterTouchesWhenObscured(true);
+        } catch (Throwable ignore) { }
     }
 
     @Override

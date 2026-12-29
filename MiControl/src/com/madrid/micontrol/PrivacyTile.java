@@ -18,7 +18,13 @@ public class PrivacyTile extends TileService {
     @Override
     public void onClick() {
         super.onClick();
-        PrivacyGuard.setEnabled(this, !PrivacyGuard.enabled());
+        final boolean turnOn = !PrivacyGuard.enabled();
+        // Switching the guard off from a locked phone needs the unlock first.
+        if (!turnOn && isLocked()) {
+            unlockAndRun(() -> { PrivacyGuard.setEnabled(this, false); refresh(); });
+            return;
+        }
+        PrivacyGuard.setEnabled(this, turnOn);
         refresh();
     }
 

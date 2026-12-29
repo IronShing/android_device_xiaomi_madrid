@@ -35,12 +35,20 @@ m systemimage systemextimage productimage
 Use `patches-evolution/` on an Evolution X tree and `patches/` on a LineageOS tree, never both.
 The Evolution X patches were made against the `cnb` sources of late December 2026.
 
-Switches (environment variables), in `evolution_madrid.mk`:
-- default: Play Store, GMS Core and the Services Framework only (`gms_core.mk`), the rest AOSP.
-- `MADRID_NOGAPPS=true`: no Google components.
-- `MADRID_MINIMAL=false`: Evolution X's full Google app set.
+Variants (environment variables), in `evolution_madrid.mk`, named as in the NX809J tree:
+- **MinimalGApps** (default): Play Store, GMS Core and the Services Framework only
+  (`gms_core.mk`), the rest AOSP. Despite the name it is not de-Googled.
+- **microG** (`MADRID_MICROG=true`): no Google apps; microG Services, Companion and GsfProxy
+  (`microg.mk`). Download the three upstream APKs named in `microg/prebuilt/README.md` first:
+  they are not in this repository, and the build stops without them for every variant.
+- **FullGApps** (`MADRID_MINIMAL=false`): Evolution X's full Google app set.
+- `MADRID_NOGAPPS=true`: no Google components and no microG.
 - `MADRID_PERSONAL=true`: the owner's variant. It needs a private `vendor/madrid-personal`
   that is not published, so it does not build from this repository alone.
+
+The released images also carry three things that are not in this repository: Google's
+swipe-typing library for the keyboard, a PDF viewer, and the Xiaomi stock camera. A build from
+this repository alone has none of them (it keeps Lineage Camelot, and Aperture is the camera).
 
 What `patches-evolution/` adds over the LineageOS set:
 
@@ -53,6 +61,11 @@ What `patches-evolution/` adds over the LineageOS set:
 | `packages/inputmethods/LatinIME` | number row, clipboard history and chip, e-mail suggestions, refreshed dictionaries (from the NX809J tree). Swipe typing needs a library that is not in this repository |
 | `packages/apps/Glimpse`, `packages/apps/LineageParts` | a photo opened from the camera thumbnail opens its album, so earlier shots can be swiped to; a `BLUETOOTH_PRIVILEGED` allowlist line |
 | `vendor/lineage` | prebuilt-kernel defaults, `EVO_VERSION_SUFFIX` honoured in the version string, `TARGET_EXCLUDES_CAMELOT` |
+
+The side "AI" key is mapped to `MACRO_1` (`configs/keylayout/gpio-keys.kl`); a double press
+toggles the torch (`frameworks/base` patch, `ro.config.side_key_torch`). On the dozing lock
+screen only the newest pulsing notification is drawn (two used to overlap). The Clock widget's
+time is white on a dark wallpaper (`packages/apps/DeskClock`).
 
 New in the tree itself: `VoipRecorder/` (records app calls on the user's choice, on the device
 only) and Mi Control's Display and Privacy pages, camera offline switch, one-time-code copy and

@@ -100,6 +100,18 @@ index 00000000000..fcb1795b076
 +      android:fillColor="@android:color/white"
 +      android:pathData="M480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q534,800 582,782Q630,764 670,732L228,290Q196,330 178,378Q160,426 160,480Q160,614 253,707Q346,800 480,800ZM732,670Q764,630 782,582Q800,534 800,480Q800,346 707,253Q614,160 480,160Q426,160 378,178Q330,196 290,228L732,670Z"/>
 +</vector>
+diff --git a/res/values/config.xml b/res/values/config.xml
+index dfc2de6869b..06d4167a0da 100644
+--- a/res/values/config.xml
++++ b/res/values/config.xml
+@@ -224,4 +224,7 @@
+     <string name="home_screen_files_file_icon_path_data" translatable="false">m 12.5,0 h 75 C 94.403542,0 100,5.5964375 100,12.5 v 75 c 0,6.903542 -5.596458,12.5 -12.5,12.5 h -75 C 5.5964375,100 0,94.403542 0,87.5 v -75 C 0,5.5964375 5.5964375,0 12.5,0 Z</string>
+     <string name="home_screen_files_folder_icon_path_data" translatable="false">M10 4H4c-1.1 0,-1.99.9,-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2,-.9 2,-2V8c0,-1.1,-.9,-2,-2,-2h-8l-2,-2z</string>
+     <integer name="home_screen_files_folder_icon_path_intrinsic_size">24</integer>
++    <!-- Defaults of the app-drawer search switches in Home settings (a product may overlay). -->
++    <bool name="config_default_search_bar_bottom">false</bool>
++    <bool name="config_default_search_recent_apps">false</bool>
+ </resources>
 diff --git a/res/values/dimens.xml b/res/values/dimens.xml
 index 3080030597d..25d1518f27a 100644
 --- a/res/values/dimens.xml
@@ -146,7 +158,7 @@ index f709a698e6b..4755428b709 100644
      <!-- Label on an icon that references an uninstalled package, for which we have no information about when it might be installed. [CHAR_LIMIT=15] -->
      <string name="package_state_unknown">Unknown</string>
 diff --git a/res/xml/launcher_preferences.xml b/res/xml/launcher_preferences.xml
-index 3ef77952145..1af91fe7188 100644
+index 3ef77952145..b1337d02c7a 100644
 --- a/res/xml/launcher_preferences.xml
 +++ b/res/xml/launcher_preferences.xml
 @@ -104,4 +104,31 @@
@@ -170,14 +182,14 @@ index 3ef77952145..1af91fe7188 100644
 +        android:key="pref_search_bar_bottom"
 +        android:title="@string/search_bar_bottom_title"
 +        android:summary="@string/search_bar_bottom_description"
-+        android:defaultValue="false"
++        android:defaultValue="@bool/config_default_search_bar_bottom"
 +        android:persistent="true" />
 +
 +    <SwitchPreference
 +        android:key="pref_search_recent_apps"
 +        android:title="@string/search_recent_apps_title"
 +        android:summary="@string/search_recent_apps_description"
-+        android:defaultValue="false"
++        android:defaultValue="@bool/config_default_search_recent_apps"
 +        android:persistent="true" />
 +
  </androidx.preference.PreferenceScreen>
@@ -217,7 +229,7 @@ index 9d3341aa308..e42053d9e62 100644
  
      /**
 diff --git a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
-index b5d4b5de847..7b36350f2d0 100644
+index b5d4b5de847..603eb600efa 100644
 --- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
 +++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
 @@ -55,6 +55,7 @@ import android.view.View;
@@ -327,14 +339,15 @@ index b5d4b5de847..7b36350f2d0 100644
          } else {
              layoutBelowSearchContainer(mHeader, false /* includeTabsMargin */);
          }
-@@ -940,6 +989,33 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+@@ -940,6 +989,34 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                          : 0;
      }
  
 +    /** NX809J: whether the drawer search bar should sit at the bottom (Home settings toggle). */
 +    protected boolean isSearchBarBottom() {
 +        return !isSearchBarFloating()
-+                && LauncherPrefs.getPrefs(getContext()).getBoolean("pref_search_bar_bottom", false);
++                && LauncherPrefs.getPrefs(getContext()).getBoolean("pref_search_bar_bottom",
++                        getResources().getBoolean(R.bool.config_default_search_bar_bottom));
 +    }
 +
 +    /** Extra bottom padding to clear the bottom-anchored search bar (0 when it is at the top). */
@@ -361,7 +374,7 @@ index b5d4b5de847..7b36350f2d0 100644
      private void removeCustomRules(View v) {
          if (!(v.getLayoutParams() instanceof RelativeLayout.LayoutParams)) {
              return;
-@@ -1209,6 +1285,77 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+@@ -1209,6 +1286,77 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
                      grid.getAllAppsProfile().getLeftRightMargin(), 0);
          }
          InsettableFrameLayout.dispatchInsets(this, insets);
@@ -439,7 +452,7 @@ index b5d4b5de847..7b36350f2d0 100644
      }
  
      /**
-@@ -1267,7 +1414,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+@@ -1267,7 +1415,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
      }
  
      private void applyAdapterSideAndBottomPaddings(DeviceProfile grid) {
@@ -449,7 +462,7 @@ index b5d4b5de847..7b36350f2d0 100644
              adapterHolder.mPadding.bottom = bottomPadding;
              adapterHolder.mPadding.left = grid.getAllAppsProfile().getPadding().left;
 diff --git a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
-index 404943d13f8..3c76f64351f 100644
+index 404943d13f8..455abd49cdb 100644
 --- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
 +++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
 @@ -36,6 +36,7 @@ import android.view.ViewGroup.MarginLayoutParams;
@@ -475,7 +488,7 @@ index 404943d13f8..3c76f64351f 100644
  
  /**
   * Layout to contain the All-apps search UI.
-@@ -197,9 +201,67 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+@@ -197,9 +201,68 @@ public class AppsSearchContainerLayout extends ExtendedEditText
          mSearchQueryBuilder.clear();
          mSearchQueryBuilder.clearSpans();
          Selection.setSelection(mSearchQueryBuilder, 0);
@@ -521,7 +534,8 @@ index 404943d13f8..3c76f64351f 100644
 +
 +    private boolean isRecentAppsEnabled() {
 +        return LauncherPrefs.getPrefs(getContext())
-+                .getBoolean("pref_search_recent_apps", false);
++                .getBoolean("pref_search_recent_apps",
++                        getResources().getBoolean(R.bool.config_default_search_recent_apps));
 +    }
 +
 +    private ArrayList<AdapterItem> buildRecentAppItems() {
