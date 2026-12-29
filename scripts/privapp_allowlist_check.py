@@ -15,7 +15,7 @@ for root in roots:
         allowed = set()
         for block in re.findall(r'<privapp-permissions\s+package="%s"\s*>(.*?)</privapp-permissions>' % re.escape(pkg), xml, re.S):
             allowed.update(re.findall(r'<(?:deny-)?permission\s+name="([^"]+)"', block))
-        miss = sorted(p for p in asked if "privileged" in levels.get(p, "").split("|") and p not in allowed)
+        miss = sorted(p for p in asked if {"privileged", "system"} & set(levels.get(p, "").split("|")) and p not in allowed)
         total += 1
         if miss: bad += 1; print("MISSING", os.path.relpath(apk, root), pkg, " ".join(miss))
     print("checked", root)

@@ -1,0 +1,22 @@
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 5d3c6fad..04c8d93c 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -714,6 +714,17 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+ 
+         launch {
+             viewModel.cameraMode.collectLatest { cameraMode ->
++                // madrid: tell the device's control app which mode the camera is in. It shows
++                // the viewfinder on the rear screen for photos and has no other way to know.
++                // Explicit package: a no-op on devices without it.
++                runCatching {
++                    sendBroadcast(
++                        Intent("com.madrid.micontrol.action.CAMERA_MODE")
++                            .setPackage("com.madrid.micontrol")
++                            .putExtra("mode", cameraMode.name)
++                    )
++                }
++
+                 // Hide secondary top bar
+                 secondaryTopBarLayout.isVisible = false
+ 

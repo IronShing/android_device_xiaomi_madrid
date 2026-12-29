@@ -138,6 +138,51 @@ public class RearNotifications extends NotificationListenerService {
         }
     }
 
+    /**
+     * What the package's own notifications say about a call, for Privacy guard: CallDetect.VIDEO
+     * for a call notification flagged video, VOICE for any other call notification, NONE for
+     * none, -1 while the listener is not connected (unknown).
+     */
+    static int callState(String pkg) {
+        RearNotifications self = sInstance;
+        if (self == null) return -1;
+        try {
+            StatusBarNotification[] all = self.getActiveNotifications();
+            if (all == null) return CallDetect.NONE;
+            int state = CallDetect.NONE;
+            for (StatusBarNotification sbn : all) {
+                if (sbn == null || !pkg.equals(sbn.getPackageName())) continue;
+                Notification n = sbn.getNotification();
+                if (n == null || !isCall(n)) continue;
+                if (n.extras != null && n.extras.getBoolean(Notification.EXTRA_CALL_IS_VIDEO, false)) {
+                    return CallDetect.VIDEO;
+                }
+                state = CallDetect.VOICE;
+            }
+            return state;
+        } catch (Throwable t) {
+            Log.w(TAG, "call state unknown: " + t.getClass().getSimpleName());
+            return -1;
+        }
+    }
+
+    private static boolean isCall(Notification n) {
+        return Notification.CATEGORY_CALL.equals(n.category)
+                || (n.extras != null && n.extras.containsKey(Notification.EXTRA_CALL_TYPE));
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn) {
+        // A call notification going away is the earliest sign that a call has ended; Privacy
+        // guard checks the other signs before it guards the app again.
+        try {
+            Notification n = sbn == null ? null : sbn.getNotification();
+            if (n != null && isCall(n)) PrivacyGuard.onCallNotificationGone(this, sbn.getPackageName());
+        } catch (Throwable t) {
+            Log.w(TAG, "call end not passed on: " + t.getClass().getSimpleName());
+        }
+    }
+
     @Override
     public void onListenerConnected() {
         sInstance = this;

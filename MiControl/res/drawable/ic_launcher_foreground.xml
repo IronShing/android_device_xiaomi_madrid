@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "MI" mark, drawn inside the 66dp safe zone of the 108dp adaptive-icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M31,70 V38 H52 a11,11 0 0 1 11,11 V70 H56 V49 a4,4 0 0 0 -4,-4 H38 V70 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M43.5,51 H50.5 V70 H43.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M70,38 H77 V70 H70 Z" />
+</vector>

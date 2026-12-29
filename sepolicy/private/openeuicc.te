@@ -1,0 +1,4 @@
+# OpenEUICC (eSIM profile manager, im.angry.openeuicc) is a platform-signed priv-app and runs
+# as platform_app. It needs the OMAPI SecureElement service to reach the eUICC; without this
+# it stays on "loading" under enforcing.
+allow platform_app secure_element_service:service_manager find;

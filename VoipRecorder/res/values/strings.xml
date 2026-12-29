@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoIP Call Recorder</string>
+    <string name="recordings_title">Call recordings</string>
+    <string name="no_recordings">No recordings yet</string>
+    <string name="no_player">No audio player installed</string>
+    <string name="delete_q">Delete recording?</string>
+    <string name="selftest_label">Test recording (15s)</string>
+    <string name="selftest_running">Recording 15s… speak now</string>
+    <string name="selftest_saved">Saved test recording:</string>
+    <string name="selftest_off">Turn on VoIP call recording in Mi Control first</string>
+    <string name="selftest_fail">Recorder failed to start — check permissions / logcat</string>
+</resources>

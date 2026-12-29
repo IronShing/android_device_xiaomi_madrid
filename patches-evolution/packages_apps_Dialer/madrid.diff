@@ -1,0 +1,1740 @@
+diff --git a/java/com/android/dialer/app/calllog/CallLogFragment.java b/java/com/android/dialer/app/calllog/CallLogFragment.java
+index cd2371f838..a66ec546d8 100644
+--- a/java/com/android/dialer/app/calllog/CallLogFragment.java
++++ b/java/com/android/dialer/app/calllog/CallLogFragment.java
+@@ -69,6 +69,7 @@ import com.android.dialer.phonenumbercache.ContactInfoHelper;
+ import com.android.dialer.util.PermissionsUtil;
+ import com.android.dialer.widget.EmptyContentView;
+ import com.android.dialer.widget.EmptyContentView.OnEmptyViewActionButtonClickedListener;
++import com.android.dialer.widget.SwipeToActHelper;
+ 
+ import java.util.Arrays;
+ 
+@@ -342,6 +343,7 @@ public class CallLogFragment extends Fragment
+             new FilteredNumberAsyncQueryHandler(requireActivity()),
+             activityType);
+     recyclerView.setAdapter(adapter);
++    SwipeToActHelper.attach(recyclerView);
+     if (adapter.getOnScrollListener() != null) {
+       recyclerView.addOnScrollListener(adapter.getOnScrollListener());
+     }
+diff --git a/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java b/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java
+index 6ed0a9fe67..260ec88fc9 100644
+--- a/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java
++++ b/java/com/android/dialer/app/calllog/CallLogListItemViewHolder.java
+@@ -79,6 +79,7 @@ import com.android.dialer.phonenumbercache.CachedNumberLookupService;
+ import com.android.dialer.phonenumbercache.ContactInfo;
+ import com.android.dialer.phonenumbercache.PhoneNumberCache;
+ import com.android.dialer.phonenumberutil.PhoneNumberHelper;
++import com.android.dialer.widget.SwipeToActHelper;
+ import com.android.dialer.telecom.TelecomUtil;
+ import com.android.dialer.util.CallUtil;
+ import com.android.dialer.util.DialerUtils;
+@@ -94,7 +95,7 @@ import java.lang.ref.WeakReference;
+  * CallLogAdapter.
+  */
+ public final class CallLogListItemViewHolder extends RecyclerView.ViewHolder
+-    implements View.OnClickListener,
++    implements SwipeToActHelper.Target, View.OnClickListener,
+         View.OnLongClickListener,
+         MenuItem.OnMenuItemClickListener,
+         View.OnCreateContextMenuListener {
+@@ -814,6 +815,52 @@ public final class CallLogListItemViewHolder extends RecyclerView.ViewHolder
+         false);
+   }
+ 
++  @Override
++  public View getSwipeView() {
++    return callLogEntryView;
++  }
++
++  @Override
++  public boolean canSwipeCall() {
++    return PhoneNumberHelper.canPlaceCallsTo(number, numberPresentation);
++  }
++
++  @Override
++  public boolean canSwipeMessage() {
++    return PhoneNumberHelper.canPlaceCallsTo(number, numberPresentation)
++        && !PhoneNumberHelper.isSipNumber(number)
++        && !isBlocked
++        && !isSpam
++        && !callLogCache.isVoicemailNumber(accountHandle, number);
++  }
++
++  /** Swipe right: the same voice call the entry's call button places. */
++  @Override
++  public void onSwipeCall() {
++    CallLogAsyncTaskUtil.markCallAsRead(context, callIds);
++    final IntentProvider provider;
++    if (callLogCache.isVoicemailNumber(accountHandle, number)) {
++      provider = IntentProvider.getReturnVoicemailCallIntentProvider();
++    } else if (canSupportAssistedDialing()) {
++      provider =
++          IntentProvider.getAssistedDialIntentProvider(
++              number + postDialDigits, context, context.getSystemService(TelephonyManager.class));
++    } else {
++      provider = IntentProvider.getReturnCallIntentProvider(number + postDialDigits);
++    }
++    final Intent intent = provider.getClickIntent(context);
++    if (intent != null) {
++      DialerUtils.startActivityWithErrorToast(context, intent);
++    }
++  }
++
++  /** Swipe left: the entry's "Send a message" action. */
++  @Override
++  public void onSwipeMessage() {
++    DialerUtils.startActivityWithErrorToast(
++        context, IntentProvider.getSendSmsIntentProvider(number).getClickIntent(context));
++  }
++
+   @Override
+   public void onClick(View view) {
+     if (view.getId() == R.id.primary_action_button) {
+diff --git a/java/com/android/dialer/app/res/values/cm_strings.xml b/java/com/android/dialer/app/res/values/cm_strings.xml
+index 79dee54d66..00dda53d2f 100644
+--- a/java/com/android/dialer/app/res/values/cm_strings.xml
++++ b/java/com/android/dialer/app/res/values/cm_strings.xml
+@@ -34,6 +34,8 @@
+ 
+     <string name="call_recording_category_key" translatable="false">call_recording_category</string>
+     <string name="call_recording_category_title">Call recording</string>
++    <string name="call_recording_auto_title">Auto-record calls</string>
++    <string name="call_recording_auto_summary">Automatically start recording when a call begins</string>
+     <string name="call_recording_format_key" translatable="false">call_recording_format</string>
+     <string name="call_recording_format">Audio format</string>
+     <string name="wb_amr_format" translatable="false">AMR-WB</string>
+diff --git a/java/com/android/dialer/app/res/xml/sound_settings.xml b/java/com/android/dialer/app/res/xml/sound_settings.xml
+index 86f928486a..b357f5ac94 100644
+--- a/java/com/android/dialer/app/res/xml/sound_settings.xml
++++ b/java/com/android/dialer/app/res/xml/sound_settings.xml
+@@ -82,6 +82,13 @@
+         android:title="@string/call_recording_category_title"
+         app:iconSpaceReserved="false">
+ 
++        <SwitchPreference
++            android:defaultValue="true"
++            android:key="call_recording_auto"
++            android:summary="@string/call_recording_auto_summary"
++            android:title="@string/call_recording_auto_title"
++            app:iconSpaceReserved="false" />
++
+         <ListPreference
+             android:defaultValue="0"
+             android:entries="@array/call_recording_encoder_entries"
+diff --git a/java/com/android/dialer/callrecord/impl/CallRecorderService.java b/java/com/android/dialer/callrecord/impl/CallRecorderService.java
+index ac90d024ae..d019f759f6 100644
+--- a/java/com/android/dialer/callrecord/impl/CallRecorderService.java
++++ b/java/com/android/dialer/callrecord/impl/CallRecorderService.java
+@@ -199,6 +199,11 @@ public class CallRecorderService extends Service {
+ 
+   @Override
+   public void onDestroy() {
++    // NX809J: never leave a recorder running in a destroyed instance.
++    if (mMediaRecorder != null) {
++      Log.w(TAG, "Destroyed while recording, stopping");
++      stopRecordingInternal();
++    }
+     super.onDestroy();
+     if (DBG) Log.d(TAG, "Destroying CallRecorderService");
+   }
+diff --git a/java/com/android/dialer/contactsfragment/ContactSwipeActions.java b/java/com/android/dialer/contactsfragment/ContactSwipeActions.java
+new file mode 100644
+index 0000000000..5536af6e98
+--- /dev/null
++++ b/java/com/android/dialer/contactsfragment/ContactSwipeActions.java
+@@ -0,0 +1,127 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.dialer.contactsfragment;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.Intent;
++import android.database.Cursor;
++import android.os.Handler;
++import android.os.Looper;
++import android.provider.ContactsContract.CommonDataKinds.Phone;
++import android.telephony.PhoneNumberUtils;
++import android.widget.Toast;
++
++import com.android.dialer.R;
++import com.android.dialer.callintent.CallInitiationType;
++import com.android.dialer.callintent.CallIntentBuilder;
++import com.android.dialer.precall.PreCall;
++import com.android.dialer.util.DialerUtils;
++import com.android.dialer.util.IntentUtil;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * Swipe actions for the Contacts tab: looks up the contact's numbers off the main thread, then
++ * calls or messages the default number (or the only one), or lets the user pick one.
++ */
++final class ContactSwipeActions {
++
++  private static final String[] PROJECTION = {
++    Phone.NUMBER, Phone.TYPE, Phone.LABEL, Phone.IS_SUPER_PRIMARY
++  };
++
++  private ContactSwipeActions() {}
++
++  static void run(Context context, long contactId, boolean call) {
++    final Context app = context.getApplicationContext();
++    final Handler main = new Handler(Looper.getMainLooper());
++    new Thread(
++            () -> {
++              final List<String> numbers = new ArrayList<>();
++              final List<String> labels = new ArrayList<>();
++              String primary = null;
++              try (Cursor c =
++                  app.getContentResolver()
++                      .query(
++                          Phone.CONTENT_URI,
++                          PROJECTION,
++                          Phone.CONTACT_ID + "=?",
++                          new String[] {String.valueOf(contactId)},
++                          null)) {
++                while (c != null && c.moveToNext()) {
++                  String number = c.getString(0);
++                  if (number == null || number.isEmpty() || contains(numbers, number)) {
++                    continue;
++                  }
++                  numbers.add(number);
++                  labels.add(
++                      Phone.getTypeLabel(app.getResources(), c.getInt(1), c.getString(2))
++                          + ": "
++                          + number);
++                  if (c.getInt(3) != 0) {
++                    primary = number;
++                  }
++                }
++              }
++              final String chosen = primary != null || numbers.size() != 1 ? primary
++                  : numbers.get(0);
++              main.post(() -> deliver(context, call, chosen, numbers, labels));
++            },
++            "ContactSwipe")
++        .start();
++  }
++
++  private static boolean contains(List<String> numbers, String number) {
++    for (String n : numbers) {
++      if (PhoneNumberUtils.compare(n, number)) {
++        return true;
++      }
++    }
++    return false;
++  }
++
++  private static void deliver(
++      Context context, boolean call, String chosen, List<String> numbers, List<String> labels) {
++    if (context instanceof Activity && ((Activity) context).isFinishing()) {
++      return;
++    }
++    if (chosen != null) {
++      act(context, call, chosen);
++    } else if (numbers.isEmpty()) {
++      Toast.makeText(context, R.string.swipe_no_phone_number, Toast.LENGTH_SHORT).show();
++    } else {
++      new AlertDialog.Builder(context)
++          .setTitle(call ? R.string.swipe_action_call : R.string.swipe_action_message)
++          .setItems(
++              labels.toArray(new CharSequence[0]),
++              (dialog, which) -> act(context, call, numbers.get(which)))
++          .show();
++    }
++  }
++
++  private static void act(Context context, boolean call, String number) {
++    final Intent intent =
++        call
++            ? PreCall.getIntent(
++                context, new CallIntentBuilder(number, CallInitiationType.Type.REGULAR_SEARCH))
++            : IntentUtil.getSendSmsIntent(number);
++    DialerUtils.startActivityWithErrorToast(context, intent);
++  }
++}
+diff --git a/java/com/android/dialer/contactsfragment/ContactViewHolder.java b/java/com/android/dialer/contactsfragment/ContactViewHolder.java
+index 25eab26f16..07b3c01c47 100644
+--- a/java/com/android/dialer/contactsfragment/ContactViewHolder.java
++++ b/java/com/android/dialer/contactsfragment/ContactViewHolder.java
+@@ -30,9 +30,11 @@ import com.android.dialer.R;
+ import com.android.dialer.common.Assert;
+ import com.android.dialer.contactsfragment.ContactsFragment.OnContactSelectedListener;
+ import com.android.dialer.widget.BidiTextView;
++import com.android.dialer.widget.SwipeToActHelper;
+ 
+ /** View holder for a contact. */
+-final class ContactViewHolder extends RecyclerView.ViewHolder implements OnClickListener {
++final class ContactViewHolder extends RecyclerView.ViewHolder
++    implements OnClickListener, SwipeToActHelper.Target {
+ 
+   private final TextView header;
+   private final BidiTextView name;
+@@ -84,6 +86,31 @@ final class ContactViewHolder extends RecyclerView.ViewHolder implements OnClick
+     return header;
+   }
+ 
++  @Override
++  public View getSwipeView() {
++    return itemView.findViewById(R.id.click_target);
++  }
++
++  @Override
++  public boolean canSwipeCall() {
++    return contactId > 0;
++  }
++
++  @Override
++  public boolean canSwipeMessage() {
++    return contactId > 0;
++  }
++
++  @Override
++  public void onSwipeCall() {
++    ContactSwipeActions.run(itemView.getContext(), contactId, true);
++  }
++
++  @Override
++  public void onSwipeMessage() {
++    ContactSwipeActions.run(itemView.getContext(), contactId, false);
++  }
++
+   @Override
+   public void onClick(View v) {
+     onContactSelectedListener.onContactSelected(photo, contactUri, contactId);
+diff --git a/java/com/android/dialer/contactsfragment/ContactsFragment.java b/java/com/android/dialer/contactsfragment/ContactsFragment.java
+index 6dbbbad5f2..40c255f392 100644
+--- a/java/com/android/dialer/contactsfragment/ContactsFragment.java
++++ b/java/com/android/dialer/contactsfragment/ContactsFragment.java
+@@ -51,6 +51,7 @@ import com.android.dialer.util.IntentUtil;
+ import com.android.dialer.util.PermissionsUtil;
+ import com.android.dialer.widget.EmptyContentView;
+ import com.android.dialer.widget.EmptyContentView.OnEmptyViewActionButtonClickedListener;
++import com.android.dialer.widget.SwipeToActHelper;
+ 
+ import java.lang.annotation.Retention;
+ import java.lang.annotation.RetentionPolicy;
+@@ -175,6 +176,7 @@ public class ContactsFragment extends Fragment
+         new ContactsAdapter(
+             getContext(), header, FragmentUtils.getParent(this, OnContactSelectedListener.class));
+     recyclerView.setAdapter(adapter);
++    SwipeToActHelper.attach(recyclerView);
+     manager =
+         new LinearLayoutManager(getContext()) {
+           @Override
+diff --git a/java/com/android/dialer/database/DialerDatabaseHelper.java b/java/com/android/dialer/database/DialerDatabaseHelper.java
+index eed516256a..6d703890bb 100644
+--- a/java/com/android/dialer/database/DialerDatabaseHelper.java
++++ b/java/com/android/dialer/database/DialerDatabaseHelper.java
+@@ -43,6 +43,7 @@ import com.android.dialer.common.concurrent.DefaultFutureCallback;
+ import com.android.dialer.common.concurrent.DialerExecutorComponent;
+ import com.android.dialer.common.concurrent.DialerFutureSerializer;
+ import com.android.dialer.common.database.Selection;
++import com.android.dialer.dialhistory.DialHistory;
+ import com.android.dialer.smartdial.util.SmartDialNameMatcher;
+ import com.android.dialer.smartdial.util.SmartDialPrefix;
+ import com.android.dialer.util.PermissionsUtil;
+@@ -51,9 +52,11 @@ import com.google.common.util.concurrent.Futures;
+ import com.google.common.util.concurrent.MoreExecutors;
+ 
+ import java.util.ArrayList;
+-import java.util.HashSet;
++import java.util.Collections;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
+ import java.util.Objects;
+-import java.util.Set;
+ 
+ /**
+  * Database helper for smart dial. Designed as a singleton to make sure there is only one access
+@@ -83,6 +86,8 @@ public class DialerDatabaseHelper extends SQLiteOpenHelper {
+ 
+   private static final String DATABASE_VERSION_PROPERTY = "database_version";
+   private static final int MAX_ENTRIES = 20;
++  /** Upper bound on matched contacts ranked by dial history before the list is cut to MAX_ENTRIES. */
++  private static final int MAX_SCANNED_CONTACTS = 200;
+ 
+   private final Context context;
+   private final DialerFutureSerializer dialerFutureSerializer = new DialerFutureSerializer();
+@@ -887,10 +892,11 @@ public class DialerDatabaseHelper extends SQLiteOpenHelper {
+       final int columnLookupKey = 5;
+       final int columnCarrierPresence = 6;
+ 
+-      final Set<ContactMatch> duplicates = new HashSet<>();
+-      int counter = 0;
+-      /** Iterates the cursor to find top contact suggestions without duplication. */
+-      while ((cursor.moveToNext()) && (counter < MAX_ENTRIES)) {
++      // One entry per contact. Every matching number is kept so the dialed-most-recently one
++      // can be chosen below; contacts are then ordered by how often they were dialed.
++      final DialHistory history = DialHistory.get(context);
++      final Map<ContactMatch, MatchGroup> groups = new LinkedHashMap<>();
++      while ((cursor.moveToNext()) && (groups.size() < MAX_SCANNED_CONTACTS)) {
+         if (cursor.isNull(columnDataId)) {
+           LogUtil.i(
+               "DialerDatabaseHelper.getLooseMatches",
+@@ -905,29 +911,36 @@ public class DialerDatabaseHelper extends SQLiteOpenHelper {
+         final String lookupKey = cursor.getString(columnLookupKey);
+         final int carrierPresence = cursor.getInt(columnCarrierPresence);
+ 
+-        /**
+-         * If a contact already exists and another phone number of the contact is being processed,
+-         * skip the second instance.
+-         */
+         final ContactMatch contactMatch = new ContactMatch(lookupKey, id);
+-        if (duplicates.contains(contactMatch)) {
++        MatchGroup group = groups.get(contactMatch);
++        final boolean nameMatches =
++            group != null ? group.nameMatches : nameMatcher.matches(context, displayName);
++        final boolean numberMatches =
++            nameMatches || (nameMatcher.matchesNumber(context, phoneNumber, query) != null);
++        if (!numberMatches) {
+           continue;
+         }
+-
+-        /**
+-         * If the contact has either the name or number that matches the query, add to the result.
+-         */
+-        final boolean nameMatches = nameMatcher.matches(context, displayName);
+-        final boolean numberMatches =
+-            (nameMatcher.matchesNumber(context, phoneNumber, query) != null);
+-        if (nameMatches || numberMatches) {
+-          /** If a contact has not been added, add it to the result and the hash set. */
+-          duplicates.add(contactMatch);
+-          result.add(
+-              new ContactNumber(
+-                  id, dataID, displayName, phoneNumber, lookupKey, photoId, carrierPresence));
+-          counter++;
++        if (group == null) {
++          group = new MatchGroup(nameMatches);
++          groups.put(contactMatch, group);
+         }
++        group.add(
++            new ContactNumber(
++                id, dataID, displayName, phoneNumber, lookupKey, photoId, carrierPresence),
++            history.rank(phoneNumber));
++      }
++      final List<MatchGroup> ranked = new ArrayList<>(groups.values());
++      // Stable: contacts with equal history keep the smart-dial order (starred, name, ...).
++      Collections.sort(
++          ranked,
++          (a, b) -> {
++            if (a.count != b.count) {
++              return Integer.compare(b.count, a.count);
++            }
++            return Long.compare(b.lastTime, a.lastTime);
++          });
++      for (int i = 0; i < ranked.size() && i < MAX_ENTRIES; i++) {
++        result.add(ranked.get(i).best);
+       }
+     } finally {
+       cursor.close();
+@@ -1202,6 +1215,29 @@ public class DialerDatabaseHelper extends SQLiteOpenHelper {
+   }
+ 
+   /** Data format for finding duplicated contacts. */
++  /** All numbers of one contact that matched the query, plus their combined dial history. */
++  private static class MatchGroup {
++    final boolean nameMatches;
++    ContactNumber best;
++    long bestLastTime;
++    int count;
++    long lastTime;
++
++    MatchGroup(boolean nameMatches) {
++      this.nameMatches = nameMatches;
++    }
++
++    void add(ContactNumber number, DialHistory.Rank rank) {
++      count += rank.count;
++      lastTime = Math.max(lastTime, rank.lastTime);
++      // The number dialed most recently wins; without history the first (primary) one stays.
++      if (best == null || (!rank.isEmpty() && rank.lastTime > bestLastTime)) {
++        best = number;
++        bestLastTime = rank.lastTime;
++      }
++    }
++  }
++
+   private static class ContactMatch {
+ 
+     private final String lookupKey;
+diff --git a/java/com/android/dialer/dialhistory/DialHistory.java b/java/com/android/dialer/dialhistory/DialHistory.java
+new file mode 100644
+index 0000000000..3ebc1f94ae
+--- /dev/null
++++ b/java/com/android/dialer/dialhistory/DialHistory.java
+@@ -0,0 +1,218 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.dialer.dialhistory;
++
++import android.content.Context;
++import android.database.ContentObserver;
++import android.database.Cursor;
++import android.os.SystemClock;
++import android.provider.CallLog.Calls;
++import android.telephony.PhoneNumberUtils;
++import android.text.TextUtils;
++import androidx.annotation.NonNull;
++import androidx.annotation.Nullable;
++import androidx.annotation.WorkerThread;
++import androidx.collection.ArrayMap;
++import com.android.dialer.common.LogUtil;
++import com.android.dialer.location.GeoUtil;
++import com.android.dialer.util.PermissionsUtil;
++import java.util.AbstractMap;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++import java.util.Map;
++
++/**
++ * Outgoing-call history per phone number, used to rank search results.
++ *
++ * <p>ContactsProvider's {@code times_used} / {@code last_time_used} columns are always 0 since
++ * Android 10, so the smart-dial sort order silently degraded to alphabetical. This rebuilds the
++ * same signal from the call log: how often and how recently each number was dialed.
++ *
++ * <p>The table is loaded lazily on a worker thread and invalidated by a call-log observer.
++ */
++public final class DialHistory {
++
++  /** Dial statistics of one number; {@link #NONE} when the number was never dialed. */
++  public static final class Rank {
++    public final int count;
++    public final long lastTime;
++    /** The number exactly as it was last dialed (empty for {@link #NONE}). */
++    public final String rawNumber;
++
++    Rank(int count, long lastTime, String rawNumber) {
++      this.count = count;
++      this.lastTime = lastTime;
++      this.rawNumber = rawNumber;
++    }
++
++    public boolean isEmpty() {
++      return count == 0;
++    }
++  }
++
++  public static final Rank NONE = new Rank(0, 0, "");
++
++  private static final long MAX_AGE_MS = 15 * 60 * 1000;
++
++  private static DialHistory instance;
++
++  private final Context context;
++  private final Object lock = new Object();
++  private Map<String, Rank> ranks = new ArrayMap<>();
++  private boolean dirty = true;
++  private long loadedAt;
++
++  private DialHistory(Context context) {
++    this.context = context.getApplicationContext();
++    if (PermissionsUtil.hasCallLogReadPermissions(this.context)) {
++      this.context
++          .getContentResolver()
++          .registerContentObserver(
++              Calls.CONTENT_URI,
++              true,
++              new ContentObserver(null) {
++                @Override
++                public void onChange(boolean selfChange) {
++                  synchronized (lock) {
++                    dirty = true;
++                  }
++                }
++              });
++    }
++  }
++
++  public static synchronized DialHistory get(Context context) {
++    if (instance == null) {
++      instance = new DialHistory(context);
++    }
++    return instance;
++  }
++
++  /** Normalizes a number the same way for contacts and call-log rows so they can be matched. */
++  @Nullable
++  public String key(@Nullable String number) {
++    if (TextUtils.isEmpty(number)) {
++      return null;
++    }
++    String e164 = PhoneNumberUtils.formatNumberToE164(number, GeoUtil.getCurrentCountryIso(context));
++    if (!TextUtils.isEmpty(e164)) {
++      return e164;
++    }
++    String normalized = PhoneNumberUtils.normalizeNumber(number);
++    return TextUtils.isEmpty(normalized) ? null : normalized;
++  }
++
++  @NonNull
++  @WorkerThread
++  public Rank rank(@Nullable String number) {
++    String key = key(number);
++    if (key == null) {
++      return NONE;
++    }
++    ensureLoaded();
++    Rank rank;
++    synchronized (lock) {
++      rank = ranks.get(key);
++    }
++    return rank == null ? NONE : rank;
++  }
++
++  /**
++   * The most-dialed numbers, most frequent first (ties: most recent first), at most {@code limit}
++   * entries. Each entry's key is the E.164 form, its value the number as last dialed.
++   */
++  @NonNull
++  @WorkerThread
++  public List<Map.Entry<String, Rank>> topNumbers(int limit) {
++    ensureLoaded();
++    // ranks is an ArrayMap, whose entrySet() iterator hands out ONE recycled Map.Entry
++    // object: copying the set gives N references to the last entry. Copy the pairs.
++    List<Map.Entry<String, Rank>> all = new ArrayList<>();
++    synchronized (lock) {
++      for (Map.Entry<String, Rank> e : ranks.entrySet()) {
++        all.add(new AbstractMap.SimpleImmutableEntry<>(e.getKey(), e.getValue()));
++      }
++    }
++    Collections.sort(
++        all,
++        (a, b) -> {
++          if (a.getValue().count != b.getValue().count) {
++            return b.getValue().count - a.getValue().count;
++          }
++          return Long.compare(b.getValue().lastTime, a.getValue().lastTime);
++        });
++    return all.size() > limit ? new ArrayList<>(all.subList(0, limit)) : all;
++  }
++
++  @WorkerThread
++  private void ensureLoaded() {
++    synchronized (lock) {
++      if (!dirty && SystemClock.elapsedRealtime() - loadedAt < MAX_AGE_MS) {
++        return;
++      }
++    }
++    Map<String, Rank> fresh = load();
++    synchronized (lock) {
++      ranks = fresh;
++      dirty = false;
++      loadedAt = SystemClock.elapsedRealtime();
++    }
++  }
++
++  @WorkerThread
++  private Map<String, Rank> load() {
++    Map<String, Rank> result = new ArrayMap<>();
++    if (!PermissionsUtil.hasCallLogReadPermissions(context)) {
++      return result;
++    }
++    try (Cursor cursor =
++        context
++            .getContentResolver()
++            .query(
++                Calls.CONTENT_URI,
++                new String[] {Calls.NUMBER, Calls.DATE},
++                Calls.TYPE + " = " + Calls.OUTGOING_TYPE,
++                null,
++                null)) {
++      if (cursor == null) {
++        return result;
++      }
++      while (cursor.moveToNext()) {
++        String raw = cursor.getString(0);
++        String key = key(raw);
++        if (key == null) {
++          continue;
++        }
++        long date = cursor.getLong(1);
++        Rank old = result.get(key);
++        if (old == null) {
++          result.put(key, new Rank(1, date, raw));
++        } else {
++          boolean newer = date >= old.lastTime;
++          result.put(
++              key,
++              new Rank(old.count + 1, newer ? date : old.lastTime, newer ? raw : old.rawNumber));
++        }
++      }
++    } catch (Exception e) {
++      LogUtil.w("DialHistory.load", "call log query failed", e);
++    }
++    LogUtil.i("DialHistory.load", "%d dialed numbers", result.size());
++    return result;
++  }
++}
+diff --git a/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java b/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java
+index d147605bad..3bff5e242b 100644
+--- a/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java
++++ b/java/com/android/dialer/searchfragment/cp2/SearchContactsCursorLoader.java
+@@ -35,14 +35,25 @@ import com.android.dialer.common.LogUtil;
+ import com.android.dialer.contacts.ContactsComponent;
+ import com.android.dialer.contacts.displaypreference.ContactDisplayPreferences.DisplayOrder;
+ import com.android.dialer.contacts.displaypreference.ContactDisplayPreferences.SortOrder;
++import com.android.dialer.dialhistory.DialHistory;
+ import com.android.dialer.searchfragment.common.Projections;
+ import com.android.dialer.searchfragment.common.SearchCursor;
+ import com.android.dialer.smartdial.SmartDialCursorLoader;
+ import com.android.dialer.util.PermissionsUtil;
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.HashSet;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Set;
+ 
+ /** Cursor Loader for CP2 contacts. */
+ public final class SearchContactsCursorLoader extends CursorLoader {
+ 
++  /** How many distinct numbers the empty-query "frequently called" list may show. */
++  private static final int MAX_FREQUENTS = 25;
++
+   private final String query;
+   private final boolean isRegularSearch;
+ 
+@@ -92,11 +103,158 @@ public final class SearchContactsCursorLoader extends CursorLoader {
+       LogUtil.i("SearchContactsCursorLoader.loadInBackground", "Contacts permission denied.");
+       return null;
+     }
++    if (isRegularSearch && query.isEmpty()) {
++      // Phone.CONTENT_FILTER_URI + appendPath("") yields ".../filter/", whose last path
++      // segment is the literal word "filter" once Uri drops the empty trailing segment, so
++      // the provider searched for "filter" and an empty search box listed whichever contact
++      // happens to contain that word. Nothing has been typed yet: offer the most-dialed
++      // contacts instead.
++      return frequentsLoadInBackground();
++    }
+     return isRegularSearch ? regularSearchLoadInBackground() : dialpadSearchLoadInBackground();
+   }
+ 
++  /** Contacts to offer before anything is typed: the most-dialed numbers, most frequent first. */
++  private Cursor frequentsLoadInBackground() {
++    Context context = getContext();
++    List<Map.Entry<String, DialHistory.Rank>> top =
++        DialHistory.get(context).topNumbers(MAX_FREQUENTS);
++    if (top.isEmpty()) {
++      return RegularSearchCursor.newInstance(context, null);
++    }
++    // Match on the provider's E.164 column and, for numbers it could not normalize, on the
++    // number exactly as dialed.
++    StringBuilder where = new StringBuilder(getWhere(context)).append(" AND (");
++    List<String> args = new ArrayList<>();
++    where.append(Phone.NORMALIZED_NUMBER).append(" IN (");
++    for (int i = 0; i < top.size(); i++) {
++      where.append(i == 0 ? "?" : ",?");
++      args.add(top.get(i).getKey());
++    }
++    where.append(") OR ").append(Phone.NUMBER).append(" IN (");
++    for (int i = 0; i < top.size(); i++) {
++      where.append(i == 0 ? "?" : ",?");
++      args.add(top.get(i).getValue().rawNumber);
++    }
++    where.append("))");
++    Cursor cursor =
++        context
++            .getContentResolver()
++            .query(
++                Phone.CONTENT_URI,
++                getProjection(context),
++                where.toString(),
++                args.toArray(new String[0]),
++                getSortKey(context) + " ASC");
++    LogUtil.i(
++        "SearchContactsCursorLoader.frequents",
++        "%d dialed numbers, %d rows",
++        top.size(),
++        cursor == null ? -1 : cursor.getCount());
++    return RegularSearchCursor.newInstance(
++        context, rankByDialHistory(context, cursor), R.string.frequently_called);
++  }
++
+   private Cursor regularSearchLoadInBackground() {
+-    return RegularSearchCursor.newInstance(getContext(), super.loadInBackground());
++    return RegularSearchCursor.newInstance(
++        getContext(), rankByDialHistory(getContext(), super.loadInBackground()));
++  }
++
++  /**
++   * Reorders the provider's alphabetical rows by outgoing-call history: contacts dialed most come
++   * first, and inside a contact its numbers are listed most-recently-dialed first. Rows without
++   * history keep their original relative order.
++   */
++  @Nullable
++  private static Cursor rankByDialHistory(Context context, @Nullable Cursor cursor) {
++    if (cursor == null || cursor.getCount() == 0) {
++      return cursor;
++    }
++    String[] columns = cursor.getColumnNames();
++    DialHistory history = DialHistory.get(context);
++    // contactId -> rows, in first-seen (alphabetical) order
++    Map<Long, List<RankedRow>> byContact = new LinkedHashMap<>();
++    // A contact merged from several raw contacts (Google + SIM + WhatsApp ...) has the same
++    // number once per raw contact; the filter URI folds those, a plain data query does not.
++    Set<String> seen = new HashSet<>();
++    cursor.moveToPosition(-1);
++    while (cursor.moveToNext()) {
++      String number = cursor.getString(Projections.PHONE_NUMBER);
++      long contactId = cursor.getLong(Projections.CONTACT_ID);
++      String key = history.key(number);
++      if (!seen.add(contactId + "/" + (key != null ? key : number))) {
++        continue;
++      }
++      RankedRow row = new RankedRow();
++      row.values = copyRow(cursor, columns);
++      row.rank = history.rank(number);
++      List<RankedRow> rows = byContact.get(contactId);
++      if (rows == null) {
++        rows = new ArrayList<>();
++        byContact.put(contactId, rows);
++      }
++      rows.add(row);
++    }
++    cursor.close();
++
++    List<List<RankedRow>> contacts = new ArrayList<>(byContact.values());
++    for (List<RankedRow> rows : contacts) {
++      Collections.sort(rows, (a, b) -> Long.compare(b.rank.lastTime, a.rank.lastTime));
++    }
++    Collections.sort(
++        contacts,
++        (a, b) -> {
++          int countA = 0;
++          int countB = 0;
++          long lastA = 0;
++          long lastB = 0;
++          for (RankedRow r : a) {
++            countA += r.rank.count;
++            lastA = Math.max(lastA, r.rank.lastTime);
++          }
++          for (RankedRow r : b) {
++            countB += r.rank.count;
++            lastB = Math.max(lastB, r.rank.lastTime);
++          }
++          return countA != countB ? Integer.compare(countB, countA) : Long.compare(lastB, lastA);
++        });
++
++    MatrixCursor sorted = new MatrixCursor(columns);
++    for (List<RankedRow> rows : contacts) {
++      for (RankedRow row : rows) {
++        sorted.addRow(row.values);
++      }
++    }
++    return sorted;
++  }
++
++  private static class RankedRow {
++    Object[] values;
++    DialHistory.Rank rank;
++  }
++
++  private static Object[] copyRow(Cursor cursor, String[] columns) {
++    Object[] row = new Object[columns.length];
++    for (int i = 0; i < columns.length; i++) {
++      switch (cursor.getType(i)) {
++        case Cursor.FIELD_TYPE_INTEGER:
++          row[i] = cursor.getLong(i);
++          break;
++        case Cursor.FIELD_TYPE_STRING:
++          row[i] = cursor.getString(i);
++          break;
++        case Cursor.FIELD_TYPE_FLOAT:
++          row[i] = cursor.getDouble(i);
++          break;
++        case Cursor.FIELD_TYPE_BLOB:
++          row[i] = cursor.getBlob(i);
++          break;
++        case Cursor.FIELD_TYPE_NULL:
++        default:
++          break;
++      }
++    }
++    return row;
+   }
+ 
+   private Cursor dialpadSearchLoadInBackground() {
+@@ -180,13 +338,18 @@ public final class SearchContactsCursorLoader extends CursorLoader {
+   static class RegularSearchCursor extends MergeCursor implements SearchCursor {
+ 
+     static RegularSearchCursor newInstance(Context context, Cursor regularSearchCursor) {
++      return newInstance(context, regularSearchCursor, R.string.all_contacts);
++    }
++
++    static RegularSearchCursor newInstance(
++        Context context, Cursor regularSearchCursor, int headerRes) {
+       if (regularSearchCursor == null || regularSearchCursor.getCount() == 0) {
+         LogUtil.i("RegularSearchCursor.newInstance", "Cursor was null or empty");
+         return new RegularSearchCursor(new Cursor[] {new MatrixCursor(Projections.CP2_PROJECTION)});
+       }
+ 
+       MatrixCursor headerCursor = new MatrixCursor(HEADER_PROJECTION);
+-      headerCursor.addRow(new String[] {context.getString(R.string.all_contacts)});
++      headerCursor.addRow(new String[] {context.getString(headerRes)});
+       return new RegularSearchCursor(new Cursor[] {headerCursor, regularSearchCursor});
+     }
+ 
+diff --git a/java/com/android/dialer/searchfragment/cp2/res/values/strings.xml b/java/com/android/dialer/searchfragment/cp2/res/values/strings.xml
+index 5462dc9260..e99bf1ecee 100644
+--- a/java/com/android/dialer/searchfragment/cp2/res/values/strings.xml
++++ b/java/com/android/dialer/searchfragment/cp2/res/values/strings.xml
+@@ -17,4 +17,6 @@
+ <resources>
+   <!-- Label for a list of all contacts on device. [CHAR LIMIT=30]-->
+   <string name="all_contacts">All contacts</string>
++  <!-- Header shown above the most-dialed contacts when the search box is empty. [CHAR LIMIT=40] -->
++  <string name="frequently_called">Frequently called</string>
+ </resources>
+\ No newline at end of file
+diff --git a/java/com/android/dialer/widget/SwipeToActHelper.java b/java/com/android/dialer/widget/SwipeToActHelper.java
+new file mode 100644
+index 0000000000..b8ff1a2bdf
+--- /dev/null
++++ b/java/com/android/dialer/widget/SwipeToActHelper.java
+@@ -0,0 +1,215 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.dialer.widget;
++
++import android.content.Context;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.drawable.Drawable;
++import android.view.HapticFeedbackConstants;
++import android.view.View;
++
++import androidx.annotation.NonNull;
++import androidx.recyclerview.widget.ItemTouchHelper;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.dialer.R;
++
++/**
++ * Samsung-style swipe actions on a list entry: swipe right to call, swipe left to message. The
++ * entry springs back after the action, nothing is removed. View holders opt in by implementing
++ * {@link Target}; every other row (headers, promos, "add contact") does not swipe.
++ */
++public final class SwipeToActHelper extends ItemTouchHelper.SimpleCallback {
++
++  /** A row that can be swiped. */
++  public interface Target {
++    boolean canSwipeCall();
++
++    boolean canSwipeMessage();
++
++    void onSwipeCall();
++
++    void onSwipeMessage();
++
++    /**
++     * The part of the row that slides. Defaults to the whole row; rows that carry a section
++     * header (the call log's "Today" / "Yesterday", the contacts' letter) return the entry below
++     * it so the header stays put.
++     */
++    default View getSwipeView() {
++      return null;
++    }
++  }
++
++  private static final float THRESHOLD = 0.4f;
++  private static final int CALL_COLOR = Color.rgb(0x2E, 0xA0, 0x4F);
++  private static final int MESSAGE_COLOR = Color.rgb(0x2F, 0x7C, 0xE0);
++
++  private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
++  private final Drawable callIcon;
++  private final Drawable messageIcon;
++  private final int iconMargin;
++
++  private RecyclerView.ViewHolder armedHolder;
++  private boolean armed;
++
++  private SwipeToActHelper(Context context) {
++    super(0, ItemTouchHelper.LEFT | ItemTouchHelper.RIGHT);
++    callIcon = context.getDrawable(R.drawable.quantum_ic_call_vd_theme_24).mutate();
++    messageIcon = context.getDrawable(R.drawable.quantum_ic_message_vd_theme_24).mutate();
++    callIcon.setTint(Color.WHITE);
++    messageIcon.setTint(Color.WHITE);
++    iconMargin = Math.round(24 * context.getResources().getDisplayMetrics().density);
++  }
++
++  public static void attach(RecyclerView recyclerView) {
++    new ItemTouchHelper(new SwipeToActHelper(recyclerView.getContext()))
++        .attachToRecyclerView(recyclerView);
++  }
++
++  @Override
++  public int getSwipeDirs(
++      @NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder holder) {
++    if (!(holder instanceof Target)) {
++      return 0;
++    }
++    Target target = (Target) holder;
++    return (target.canSwipeCall() ? ItemTouchHelper.RIGHT : 0)
++        | (target.canSwipeMessage() ? ItemTouchHelper.LEFT : 0);
++  }
++
++  @Override
++  public boolean onMove(
++      @NonNull RecyclerView recyclerView,
++      @NonNull RecyclerView.ViewHolder holder,
++      @NonNull RecyclerView.ViewHolder target) {
++    return false;
++  }
++
++  @Override
++  public float getSwipeThreshold(@NonNull RecyclerView.ViewHolder holder) {
++    return THRESHOLD;
++  }
++
++  @Override
++  public float getSwipeEscapeVelocity(float defaultValue) {
++    // A quick flick while scrolling must not place a call: only a deliberate drag counts.
++    return defaultValue * 8;
++  }
++
++  @Override
++  public void onSwiped(@NonNull RecyclerView.ViewHolder holder, int direction) {
++    RecyclerView.Adapter<?> adapter = holder.getBindingAdapter();
++    int position = holder.getBindingAdapterPosition();
++    if (adapter != null && position != RecyclerView.NO_POSITION) {
++      adapter.notifyItemChanged(position); // spring the row back
++    }
++    Target target = (Target) holder;
++    if (direction == ItemTouchHelper.RIGHT) {
++      target.onSwipeCall();
++    } else {
++      target.onSwipeMessage();
++    }
++  }
++
++  private static View swipeView(RecyclerView.ViewHolder holder) {
++    View view = holder instanceof Target ? ((Target) holder).getSwipeView() : null;
++    return view != null ? view : holder.itemView;
++  }
++
++  @Override
++  public void onSelectedChanged(RecyclerView.ViewHolder holder, int actionState) {
++    if (holder != null) {
++      getDefaultUIUtil().onSelected(swipeView(holder));
++    }
++  }
++
++  @Override
++  public void clearView(
++      @NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder holder) {
++    getDefaultUIUtil().clearView(swipeView(holder));
++    if (holder == armedHolder) {
++      armedHolder = null;
++      armed = false;
++    }
++  }
++
++  @Override
++  public void onChildDraw(
++      @NonNull Canvas c,
++      @NonNull RecyclerView recyclerView,
++      @NonNull RecyclerView.ViewHolder holder,
++      float dX,
++      float dY,
++      int actionState,
++      boolean isCurrentlyActive) {
++    View view = swipeView(holder);
++    if (actionState == ItemTouchHelper.ACTION_STATE_SWIPE && dX != 0) {
++      View item = holder.itemView;
++      // The sliding part's bounds in RecyclerView coordinates (it may be nested in the row).
++      int top = item.getTop() + view.getTop();
++      int bottom = top + view.getHeight();
++      int start = item.getLeft() + view.getLeft();
++      int end = start + view.getWidth();
++      boolean call = dX > 0;
++      paint.setColor(call ? CALL_COLOR : MESSAGE_COLOR);
++      float left = call ? start : end + dX;
++      float right = call ? start + dX : end;
++      c.drawRect(left, top, right, bottom, paint);
++
++      Drawable icon = call ? callIcon : messageIcon;
++      int size = icon.getIntrinsicWidth();
++      int iconTop = top + (bottom - top - size) / 2;
++      int iconLeft = call ? start + iconMargin : end - iconMargin - size;
++      icon.setBounds(iconLeft, iconTop, iconLeft + size, iconTop + size);
++      c.save();
++      c.clipRect(left, top, right, bottom);
++      icon.draw(c);
++      c.restore();
++
++      if (isCurrentlyActive) {
++        boolean past = Math.abs(dX) >= view.getWidth() * THRESHOLD;
++        if (holder != armedHolder) {
++          armedHolder = holder;
++          armed = false;
++        }
++        if (past != armed) {
++          armed = past;
++          if (past) {
++            item.performHapticFeedback(HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE);
++          }
++        }
++      }
++    }
++    getDefaultUIUtil().onDraw(c, recyclerView, view, dX, dY, actionState, isCurrentlyActive);
++  }
++
++  @Override
++  public void onChildDrawOver(
++      @NonNull Canvas c,
++      @NonNull RecyclerView recyclerView,
++      RecyclerView.ViewHolder holder,
++      float dX,
++      float dY,
++      int actionState,
++      boolean isCurrentlyActive) {
++    getDefaultUIUtil()
++        .onDrawOver(c, recyclerView, swipeView(holder), dX, dY, actionState, isCurrentlyActive);
++  }
++}
+diff --git a/java/com/android/dialer/widget/res/values/strings.xml b/java/com/android/dialer/widget/res/values/strings.xml
+index 74a5f0f215..b6f2ffd2ba 100644
+--- a/java/com/android/dialer/widget/res/values/strings.xml
++++ b/java/com/android/dialer/widget/res/values/strings.xml
+@@ -35,4 +35,9 @@
+ 
+   <!-- Message displayed when there is no application available to handle the add contact menu option. [CHAR LIMIT=NONE] -->
+   <string name="add_contact_not_available">No contacts app available</string>
+-</resources>
+\ No newline at end of file
++
++  <!-- Swipe actions on Recents / Contacts entries (swipe right = call, left = message) -->
++  <string name="swipe_action_call">Call</string>
++  <string name="swipe_action_message">Message</string>
++  <string name="swipe_no_phone_number">No phone number</string>
++</resources>
+diff --git a/java/com/android/incallui/CallButtonPresenter.java b/java/com/android/incallui/CallButtonPresenter.java
+index 8da3b20496..cf073c25f8 100644
+--- a/java/com/android/incallui/CallButtonPresenter.java
++++ b/java/com/android/incallui/CallButtonPresenter.java
+@@ -70,6 +70,9 @@ public class CallButtonPresenter
+         DialerCallListener {
+ 
+   private static final String KEY_RECORDING_WARNING_PRESENTED = "recording_warning_presented";
++  // NX809J: Hold taps this soon after the call connects are treated as accidental.
++  private static final long HOLD_GUARD_AFTER_CONNECT_MS = 3000;
++  // NX809J: auto call recording preference key (default on).
+ 
+   private final Context context;
+   private InCallButtonUi inCallButtonUi;
+@@ -153,6 +156,7 @@ public class CallButtonPresenter
+       call = callList.getOutgoingCall();
+     } else if (newState == InCallState.INCALL) {
+       call = callList.getActiveOrBackgroundCall();
++      maybeAutoStartRecording();
+ 
+       // When connected to voice mail, automatically shows the dialpad.
+       // (On previous releases we showed it when in-call shows up, before waiting for
+@@ -263,6 +267,18 @@ public class CallButtonPresenter
+       return;
+     }
+     if (checked) {
++      // NX809J: right after answering, the phone is still on its way to the ear and the
++      // proximity sensor has not blanked the screen yet, so a cheek or palm lands on Hold.
++      // Ignore Hold taps for the first seconds of a call.
++      long connectTime = call.getConnectTimeMillis();
++      if (connectTime > 0
++          && System.currentTimeMillis() - connectTime < HOLD_GUARD_AFTER_CONNECT_MS) {
++        LogUtil.i("CallButtonPresenter", "ignoring Hold tap right after the call connected");
++        if (inCallButtonUi != null) {
++          inCallButtonUi.setHold(false);
++        }
++        return;
++      }
+       LogUtil.i("CallButtonPresenter", "putting the call on hold: " + call);
+       call.hold();
+     } else {
+@@ -334,6 +350,11 @@ public class CallButtonPresenter
+     }
+   }
+ 
++  /** NX809J: auto call recording now lives in {@link CallRecorder}; this is only a nudge. */
++  private void maybeAutoStartRecording() {
++    CallRecorder.getInstance().maybeAutoStartRecording(CallList.getInstance());
++  }
++
+   private boolean hasAllPermissions(String[] permissions) {
+     for (String p : permissions) {
+       if (context.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
+diff --git a/java/com/android/incallui/InCallPresenter.java b/java/com/android/incallui/InCallPresenter.java
+index e3b4904dff..ad54dfac98 100644
+--- a/java/com/android/incallui/InCallPresenter.java
++++ b/java/com/android/incallui/InCallPresenter.java
+@@ -738,6 +738,14 @@ public class InCallPresenter implements CallList.Listener, AudioModeProvider.Aud
+     }
+     Trace.endSection();
+ 
++    // NX809J: StatusBarNotifier only listens to state changes, which normally arrive with the
++    // next call update. For a call waiting behind an active call Telecom has usually sent that
++    // update already, so nothing posts the incoming (full-screen) notification and, with the
++    // in-call screen in the background, the user never sees the call. Post it now.
++    if (statusBarNotifier != null) {
++      statusBarNotifier.updateNotification();
++    }
++
+     Trace.beginSection("onPrimaryCallStateChanged");
+     if (inCallActivity != null) {
+       // Re-evaluate which fragment is being shown.
+diff --git a/java/com/android/incallui/NotificationBroadcastReceiver.java b/java/com/android/incallui/NotificationBroadcastReceiver.java
+index 4c2977da93..48e0170660 100644
+--- a/java/com/android/incallui/NotificationBroadcastReceiver.java
++++ b/java/com/android/incallui/NotificationBroadcastReceiver.java
+@@ -56,6 +56,8 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
+       "com.android.incallui.ACTION_ANSWER_VIDEO_INCOMING_CALL";
+   public static final String ACTION_ANSWER_VOICE_INCOMING_CALL =
+       "com.android.incallui.ACTION_ANSWER_VOICE_INCOMING_CALL";
++  public static final String ACTION_ANSWER_SPEAKER_INCOMING_CALL =
++      "com.android.incallui.ACTION_ANSWER_SPEAKER_INCOMING_CALL";
+   public static final String ACTION_ACCEPT_VIDEO_UPGRADE_REQUEST =
+       "com.android.incallui.ACTION_ACCEPT_VIDEO_UPGRADE_REQUEST";
+   public static final String ACTION_DECLINE_VIDEO_UPGRADE_REQUEST =
+@@ -78,9 +80,18 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
+ 
+     // TODO: Commands of this nature should exist in the CallList.
+     if (action.equals(ACTION_ANSWER_VIDEO_INCOMING_CALL)) {
+-      answerIncomingCall(VideoProfile.STATE_BIDIRECTIONAL, context);
++      answerIncomingCall(VideoProfile.STATE_BIDIRECTIONAL, context, false /* stayOnScreen */);
+     } else if (action.equals(ACTION_ANSWER_VOICE_INCOMING_CALL)) {
+-      answerIncomingCall(VideoProfile.STATE_AUDIO_ONLY, context);
++      answerIncomingCall(VideoProfile.STATE_AUDIO_ONLY, context, false /* stayOnScreen */);
++    } else if (action.equals(ACTION_ANSWER_SPEAKER_INCOMING_CALL)) {
++      // Answer the voice call, then keep the audio route on the speaker while the call
++      // connects (a connected Bluetooth headset would otherwise take the route back once
++      // its link comes up after the call goes active).
++      // stayOnScreen=true: answer in the background and keep the user on whatever screen
++      // they were on. The whole point of "Answer on speaker" is to not be pulled into the
++      // full call page; the ongoing-call notification remains to return to the call.
++      answerIncomingCall(VideoProfile.STATE_AUDIO_ONLY, context, true /* stayOnScreen */);
++      SpeakerAnswerHelper.request();
+     } else if (action.equals(ACTION_DECLINE_INCOMING_CALL)) {
+       declineIncomingCall();
+     } else if (action.equals(ACTION_HANG_UP_ONGOING_CALL)) {
+@@ -144,7 +155,7 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
+     }
+   }
+ 
+-  private void answerIncomingCall(int videoState, @NonNull Context context) {
++  private void answerIncomingCall(int videoState, @NonNull Context context, boolean stayOnScreen) {
+     CallList callList = InCallPresenter.getInstance().getCallList();
+     if (callList == null) {
+       StatusBarNotifier.clearAllCallNotifications();
+@@ -158,12 +169,12 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
+             new FutureCallback<Void>() {
+               @Override
+               public void onSuccess(Void result) {
+-                answerIncomingCallCallback(call, videoState);
++                answerIncomingCallCallback(call, videoState, stayOnScreen);
+               }
+ 
+               @Override
+               public void onFailure(Throwable t) {
+-                answerIncomingCallCallback(call, videoState);
++                answerIncomingCallCallback(call, videoState, stayOnScreen);
+                 // TODO(erfanian): Enumerate all error states and specify recovery strategies.
+                 throw new RuntimeException("Failed to successfully complete pre call tasks.", t);
+               }
+@@ -173,9 +184,15 @@ public class NotificationBroadcastReceiver extends BroadcastReceiver {
+     }
+   }
+ 
+-  private void answerIncomingCallCallback(@NonNull DialerCall call, int videoState) {
++  private void answerIncomingCallCallback(
++      @NonNull DialerCall call, int videoState, boolean stayOnScreen) {
+     call.answer(videoState);
+-    InCallPresenter.getInstance().showInCall(false /* showDialpad */, false /* newOutgoingCall */);
++    // stayOnScreen (Answer on speaker): do NOT foreground the in-call page; leave the user on
++    // their current screen. The call runs in InCallService and auto-record (service-based) is
++    // unaffected. The ongoing-call notification is still posted to return to the call.
++    if (!stayOnScreen) {
++      InCallPresenter.getInstance().showInCall(false /* showDialpad */, false /* newOutgoingCall */);
++    }
+   }
+ 
+   private void declineIncomingCall() {
+diff --git a/java/com/android/incallui/SpeakerAnswerHelper.java b/java/com/android/incallui/SpeakerAnswerHelper.java
+new file mode 100644
+index 0000000000..f5704cbff5
+--- /dev/null
++++ b/java/com/android/incallui/SpeakerAnswerHelper.java
+@@ -0,0 +1,89 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package com.android.incallui;
++
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.telecom.CallAudioState;
++import com.android.dialer.common.LogUtil;
++import com.android.incallui.audiomode.AudioModeProvider;
++import com.android.incallui.call.TelecomAdapter;
++import com.android.incallui.audiomode.AudioModeProvider.AudioModeListener;
++
++/**
++ * Keeps the audio route on the speaker for a few seconds after "Answer on speaker".
++ *
++ * <p>A single setAudioRoute(ROUTE_SPEAKER) right after answering is not enough when a Bluetooth
++ * headset is connected: Telecom brings the SCO/LE link up once the call goes active (often more
++ * than a second later) and moves the route to Bluetooth, overriding the earlier request. So the
++ * request is treated as sticky for a short window — every route change away from the speaker
++ * inside that window is answered with another ROUTE_SPEAKER request.
++ */
++final class SpeakerAnswerHelper implements AudioModeListener {
++
++  private static final long STICKY_WINDOW_MS = 8000;
++  private static final long RETRY_DELAY_MS = 700;
++  private static final int MAX_REASSERTS = 6;
++
++  private static SpeakerAnswerHelper active;
++
++  private final Handler handler = new Handler(Looper.getMainLooper());
++  private final long deadline = SystemClock.uptimeMillis() + STICKY_WINDOW_MS;
++  private final Runnable assertSpeakerRunnable = this::assertSpeaker;
++  private int reasserts;
++
++  static void request() {
++    if (active != null) {
++      active.finish();
++    }
++    active = new SpeakerAnswerHelper();
++    active.start();
++  }
++
++  private void start() {
++    AudioModeProvider.getInstance().addListener(this);
++    // First attempt as soon as the call is likely active; the listener covers later overrides.
++    handler.postDelayed(assertSpeakerRunnable, RETRY_DELAY_MS);
++    handler.postDelayed(this::finish, STICKY_WINDOW_MS);
++  }
++
++  private void assertSpeaker() {
++    if (SystemClock.uptimeMillis() > deadline || reasserts >= MAX_REASSERTS) {
++      finish();
++      return;
++    }
++    CallAudioState state = AudioModeProvider.getInstance().getAudioState();
++    if (state.getRoute() == CallAudioState.ROUTE_SPEAKER) {
++      return;
++    }
++    if ((state.getSupportedRouteMask() & CallAudioState.ROUTE_SPEAKER) == 0) {
++      LogUtil.i("SpeakerAnswerHelper.assertSpeaker", "speaker not supported: " + state);
++      return;
++    }
++    reasserts++;
++    LogUtil.i("SpeakerAnswerHelper.assertSpeaker", "route " + state.getRoute()
++        + " -> speaker (attempt " + reasserts + ")");
++    TelecomAdapter.getInstance().setAudioRoute(CallAudioState.ROUTE_SPEAKER);
++  }
++
++  @Override
++  public void onAudioStateChanged(CallAudioState audioState) {
++    if (audioState.getRoute() != CallAudioState.ROUTE_SPEAKER) {
++      // Let Telecom settle its own transition (e.g. BT SCO coming up) before overriding it.
++      handler.removeCallbacks(assertSpeakerRunnable);
++      handler.postDelayed(assertSpeakerRunnable, 300);
++    }
++  }
++
++  private void finish() {
++    handler.removeCallbacksAndMessages(null);
++    AudioModeProvider.getInstance().removeListener(this);
++    if (active == this) {
++      active = null;
++    }
++  }
++}
+diff --git a/java/com/android/incallui/StatusBarNotifier.java b/java/com/android/incallui/StatusBarNotifier.java
+index 8c6aa125d6..c8e9201b4b 100644
+--- a/java/com/android/incallui/StatusBarNotifier.java
++++ b/java/com/android/incallui/StatusBarNotifier.java
+@@ -24,6 +24,7 @@ import static com.android.dialer.app.DevicePolicyResources.NOTIFICATION_WIFI_WOR
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_ACCEPT_VIDEO_UPGRADE_REQUEST;
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_ANSWER_VIDEO_INCOMING_CALL;
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_ANSWER_VOICE_INCOMING_CALL;
++import static com.android.incallui.NotificationBroadcastReceiver.ACTION_ANSWER_SPEAKER_INCOMING_CALL;
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_DECLINE_INCOMING_CALL;
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_DECLINE_VIDEO_UPGRADE_REQUEST;
+ import static com.android.incallui.NotificationBroadcastReceiver.ACTION_HANG_UP_ONGOING_CALL;
+@@ -447,6 +448,11 @@ public class StatusBarNotifier
+       builder.setStyle(
+           Notification.CallStyle.forIncomingCall(person, declineIntent, answerIntent)
+               .setIsVideo(call.isVideoCall()));
++      // NX809J/madrid: CallStyle supplies Decline and Answer; keep "Answer on speaker" as an
++      // extra action for voice calls.
++      if (!call.isVideoCall()) {
++        addAnswerSpeakerAction(builder);
++      }
+     }
+   }
+ 
+@@ -806,6 +812,21 @@ public class StatusBarNotifier
+     return spannable;
+   }
+ 
++  private void addAnswerSpeakerAction(Notification.Builder builder) {
++    LogUtil.d(
++        "StatusBarNotifier.addAnswerSpeakerAction",
++        "will show \"answer on speaker\" action in the incoming call Notification");
++    PendingIntent answerSpeakerPendingIntent =
++        createNotificationPendingIntent(context, ACTION_ANSWER_SPEAKER_INCOMING_CALL);
++    builder.addAction(
++        new Notification.Action.Builder(
++                Icon.createWithResource(context, R.drawable.quantum_ic_volume_up_vd_theme_24),
++                getActionText(
++                    R.string.notification_action_answer_speaker, R.color.notification_action_accept),
++                answerSpeakerPendingIntent)
++            .build());
++  }
++
+   private void addSpeakerAction(Notification.Builder builder, CallAudioState callAudioState) {
+     if ((callAudioState.getSupportedRouteMask() & CallAudioState.ROUTE_BLUETOOTH)
+         == CallAudioState.ROUTE_BLUETOOTH) {
+diff --git a/java/com/android/incallui/call/CallRecorder.java b/java/com/android/incallui/call/CallRecorder.java
+index 8388d75c4a..54144eb915 100644
+--- a/java/com/android/incallui/call/CallRecorder.java
++++ b/java/com/android/incallui/call/CallRecorder.java
+@@ -20,7 +20,9 @@ package com.android.incallui.call;
+ import android.content.ComponentName;
+ import android.content.Context;
+ import android.content.Intent;
++import android.content.SharedPreferences;
+ import android.content.ServiceConnection;
++import android.content.pm.PackageManager;
+ import android.content.res.XmlResourceParser;
+ import android.os.Handler;
+ import android.os.IBinder;
+@@ -30,6 +32,8 @@ import android.text.TextUtils;
+ import android.util.Log;
+ import android.widget.Toast;
+ 
++import androidx.preference.PreferenceManager;
++
+ import com.android.dialer.R;
+ import com.android.dialer.callrecord.CallRecording;
+ import com.android.dialer.callrecord.CallRecordingDataStore;
+@@ -59,6 +63,7 @@ public class CallRecorder implements CallList.Listener {
+   public static final String[] REQUIRED_PERMISSIONS = new String[] {
+     android.Manifest.permission.RECORD_AUDIO
+   };
++  private static final String PREF_AUTO_RECORD_CALLS = "call_recording_auto";
+   private static final HashMap<String, Boolean> RECORD_ALLOWED_STATE_BY_COUNTRY = new HashMap<>();
+ 
+   private static CallRecorder instance = null;
+@@ -73,6 +78,10 @@ public class CallRecorder implements CallList.Listener {
+     @Override
+     public void onServiceConnected(ComponentName name, IBinder service) {
+       CallRecorder.this.service = ICallRecorderService.Stub.asInterface(service);
++      // NX809J: the bind is asynchronous, so the call is usually already active by the
++      // time we get here — start the automatic recording now rather than relying on a
++      // later UI state change.
++      maybeAutoStartRecording(CallList.getInstance());
+     }
+ 
+     @Override
+@@ -93,17 +102,9 @@ public class CallRecorder implements CallList.Listener {
+   }
+ 
+   public boolean canRecordInCurrentCountry() {
+-      if (!isEnabled()) {
+-          return false;
+-      }
+-      if (RECORD_ALLOWED_STATE_BY_COUNTRY.isEmpty()) {
+-          loadAllowedStates();
+-      }
+-
+-      String currentCountryIso = GeoUtil.getCurrentCountryIso(context);
+-      Boolean allowedState = RECORD_ALLOWED_STATE_BY_COUNTRY.get(currentCountryIso);
+-
+-      return allowedState != null && allowedState;
++      // NX809J: call recording opened for ALL countries
++      // (dropped the RECORD_ALLOWED_STATE_BY_COUNTRY allow-list gate).
++      return isEnabled();
+   }
+ 
+   private CallRecorder() {
+@@ -124,7 +125,15 @@ public class CallRecorder implements CallList.Listener {
+ 
+   private void uninitialize() {
+     if (initialized) {
++      // NX809J: unbinding destroys the service, but onServiceDisconnected only fires if it
++      // crashes. Keeping the stale binder let the next call's auto-record start on the dead
++      // instance before the new one bound; that recorder was never stopped and kept writing
++      // silence until the process died. Stop anything still running and drop the reference.
++      if (isRecording()) {
++        finishRecording();
++      }
+       context.unbindService(connection);
++      service = null;
+       initialized = false;
+     }
+   }
+@@ -234,8 +243,38 @@ public class CallRecorder implements CallList.Listener {
+           // on hold, so stop the recording.
+           finishRecording();
+         }
++      } else {
++        maybeAutoStartRecording(callList);
++      }
++    }
++  }
++
++  /**
++   * NX809J: automatic call recording, driven from the call list rather than the in-call UI so
++   * it also fires when the call was answered from the notification (no InCallActivity) and
++   * once the recorder service finishes binding. Reads the "Auto-record calls" switch from the
++   * device-protected preferences that SoundSettingsFragment writes to.
++   */
++  public void maybeAutoStartRecording(CallList callList) {
++    if (context == null || service == null || callList == null || isRecording()) {
++      return;
++    }
++    DialerCall call = callList.getActiveCall();
++    if (call == null || !canRecordInCurrentCountry()) {
++      return;
++    }
++    SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(
++        context.createDeviceProtectedStorageContext());
++    if (!prefs.getBoolean(PREF_AUTO_RECORD_CALLS, true)) {
++      return;
++    }
++    for (String p : REQUIRED_PERMISSIONS) {
++      if (context.checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) {
++        return;
+       }
+     }
++    Log.i(TAG, "auto-starting call recording for " + call.getNumber());
++    startRecording(call.getNumber(), call.getCreationTimeMillis());
+   }
+ 
+   @Override
+diff --git a/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java b/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java
+index 1d0ebc8e22..a1c0280748 100644
+--- a/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java
++++ b/java/com/android/incallui/incall/impl/InCallButtonGridFragment.java
+@@ -37,7 +37,9 @@ import java.util.Set;
+ /** Fragment for the in call buttons (mute, speaker, ect.). */
+ public class InCallButtonGridFragment extends Fragment {
+ 
+-  private static final int BUTTON_COUNT = 6;
++  // NX809J: 3 rows (was 6) so Add call gets a slot next to Video call / Hold / Record.
++  private static final int BUTTON_COUNT = 9;
++  private static final int BASE_BUTTON_COUNT = 6;
+   private static final int BUTTONS_PER_ROW = 3;
+ 
+   private final CheckableLabeledButton[] buttons = new CheckableLabeledButton[BUTTON_COUNT];
+@@ -66,6 +68,9 @@ public class InCallButtonGridFragment extends Fragment {
+     buttons[3] = ((CheckableLabeledButton) view.findViewById(R.id.incall_fourth_button));
+     buttons[4] = ((CheckableLabeledButton) view.findViewById(R.id.incall_fifth_button));
+     buttons[5] = ((CheckableLabeledButton) view.findViewById(R.id.incall_sixth_button));
++    buttons[6] = ((CheckableLabeledButton) view.findViewById(R.id.incall_seventh_button));
++    buttons[7] = ((CheckableLabeledButton) view.findViewById(R.id.incall_eighth_button));
++    buttons[8] = ((CheckableLabeledButton) view.findViewById(R.id.incall_ninth_button));
+ 
+     return view;
+   }
+@@ -122,10 +127,12 @@ public class InCallButtonGridFragment extends Fragment {
+ 
+     for (int i = 0; i < BUTTON_COUNT; ++i) {
+       if (i >= buttonsToPlace.size()) {
+-        buttons[i].setVisibility(View.INVISIBLE);
++        // Third-row cells collapse (GONE) when unused so the grid keeps its stock height.
++        buttons[i].setVisibility(i >= BASE_BUTTON_COUNT ? View.GONE : View.INVISIBLE);
+         continue;
+       }
+       @InCallButtonIds int button = buttonsToPlace.get(i);
++      buttons[i].setVisibility(View.VISIBLE);
+       buttonGridListener.getButtonController(button).setButton(buttons[i]);
+     }
+ 
+diff --git a/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml b/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml
+index 59e99440e6..fb34c24ef7 100644
+--- a/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml
++++ b/java/com/android/incallui/incall/impl/res/layout/incall_button_grid.xml
+@@ -73,5 +73,41 @@
+       tools:background="#FFFF0000"
+       tools:layout_height="@dimen/tools_button_height"
+       tools:layout_width="@dimen/incall_labeled_button_size"/>
++    <!-- NX809J: third row so Add call / Hold / Video call no longer fight for the same slot. -->
++    <com.android.incallui.incall.impl.CheckableLabeledButton
++      android:id="@+id/incall_seventh_button"
++      android:layout_width="0dp"
++      android:layout_columnWeight="1"
++      android:layout_marginTop="@dimen/incall_button_vertical_padding"
++      android:gravity="center"
++      android:visibility="gone"
++      app:incall_labelText="@string/incall_label_add_call"
++      tools:background="#FFFF0000"
++      tools:layout_height="@dimen/tools_button_height"
++      tools:layout_width="@dimen/incall_labeled_button_size"/>
++    <!-- NX809J: third row so Add call / Hold / Video call no longer fight for the same slot. -->
++    <com.android.incallui.incall.impl.CheckableLabeledButton
++      android:id="@+id/incall_eighth_button"
++      android:layout_width="0dp"
++      android:layout_columnWeight="1"
++      android:layout_marginTop="@dimen/incall_button_vertical_padding"
++      android:gravity="center"
++      android:visibility="gone"
++      app:incall_labelText="@string/incall_label_hold"
++      tools:background="#FFFF0000"
++      tools:layout_height="@dimen/tools_button_height"
++      tools:layout_width="@dimen/incall_labeled_button_size"/>
++    <!-- NX809J: third row so Add call / Hold / Video call no longer fight for the same slot. -->
++    <com.android.incallui.incall.impl.CheckableLabeledButton
++      android:id="@+id/incall_ninth_button"
++      android:layout_width="0dp"
++      android:layout_columnWeight="1"
++      android:layout_marginTop="@dimen/incall_button_vertical_padding"
++      android:gravity="center"
++      android:visibility="gone"
++      app:incall_labelText="@string/incall_label_videocall"
++      tools:background="#FFFF0000"
++      tools:layout_height="@dimen/tools_button_height"
++      tools:layout_width="@dimen/incall_labeled_button_size"/>
+   </GridLayout>
+ </FrameLayout>
+diff --git a/java/com/android/incallui/incall/impl/res/values-h650dp/dimens.xml b/java/com/android/incallui/incall/impl/res/values-h650dp/dimens.xml
+new file mode 100644
+index 0000000000..cba7a279e2
+--- /dev/null
++++ b/java/com/android/incallui/incall/impl/res/values-h650dp/dimens.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- NX809J: tall screens get a third row of in-call buttons (Add call no longer
++     loses its slot to Video call / Hold). -->
++<resources>
++  <integer name="incall_num_rows">3</integer>
++</resources>
+diff --git a/java/com/android/incallui/res/values/strings.xml b/java/com/android/incallui/res/values/strings.xml
+index 687ae142b5..299c66985a 100644
+--- a/java/com/android/incallui/res/values/strings.xml
++++ b/java/com/android/incallui/res/values/strings.xml
+@@ -74,6 +74,7 @@
+   <!-- Label for the "Answer call" action. This is the displayed label for the action that answers
+        an incoming call. [CHAR LIMIT=12] -->
+   <string name="notification_action_answer">Answer</string>
++  <string name="notification_action_answer_speaker">Speaker</string>
+   <!-- Label for "end call" Action.
+        It is displayed in the "Ongoing call" notification, which is shown
+        when the user is outside the in-call screen while the phone call is still
+diff --git a/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java b/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
+index 61382c695c..612b1cc140 100644
+--- a/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
++++ b/java/com/android/incallui/videosurface/impl/VideoSurfaceTextureImpl.java
+@@ -100,7 +100,18 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+ 
+     if (this.textureView != null) {
+       this.textureView.setOnClickListener(null);
+-      this.textureView.setSurfaceTextureListener(null);
++      // The view being left may still hold the saved SurfaceTexture. With no listener a
++      // TextureView releases its texture when it goes away, which abandons the surface the
++      // camera is about to use (incoming video call: no outgoing picture). Keep it alive.
++      this.textureView.setSurfaceTextureListener(new KeepTextureListener());
++    }
++    if (savedSurfaceTexture != null && savedSurfaceTexture.isReleased()) {
++      LogUtil.i("VideoSurfaceTextureImpl.attachToTextureView", "saved texture was released");
++      if (savedSurface != null) {
++        savedSurface.release();
++        savedSurface = null;
++      }
++      savedSurfaceTexture = null;
+     }
+ 
+     this.textureView = textureView;
+@@ -114,6 +125,12 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+       if (surfaceDimensions != null && createSurface(surfaceDimensions.x, surfaceDimensions.y)) {
+         onSurfaceCreated();
+       }
++    } else if (savedSurfaceTexture == null && textureView.isAvailable()) {
++      // The view already has a texture and will not announce it again.
++      savedSurfaceTexture = textureView.getSurfaceTexture();
++      if (createSurface(textureView.getWidth(), textureView.getHeight())) {
++        onSurfaceCreated();
++      }
+     }
+     isDoneWithSurface = false;
+   }
+@@ -239,6 +256,23 @@ public class VideoSurfaceTextureImpl implements VideoSurfaceTexture {
+     public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
+   }
+ 
++  /** For a view this object has left: its texture must outlive it. */
++  private static class KeepTextureListener implements TextureView.SurfaceTextureListener {
++    @Override
++    public void onSurfaceTextureAvailable(SurfaceTexture surface, int width, int height) {}
++
++    @Override
++    public boolean onSurfaceTextureDestroyed(SurfaceTexture surface) {
++      return false;
++    }
++
++    @Override
++    public void onSurfaceTextureSizeChanged(SurfaceTexture surface, int width, int height) {}
++
++    @Override
++    public void onSurfaceTextureUpdated(SurfaceTexture surface) {}
++  }
++
+   private class OnClickListener implements View.OnClickListener {
+     @Override
+     public void onClick(View view) {

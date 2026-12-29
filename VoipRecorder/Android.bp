@@ -1,0 +1,25 @@
+//
+// SPDX-License-Identifier: Apache-2.0
+//
+// VoIP call recorder: records both sides of calls made in calling apps, for the apps the owner
+// chose. Off until turned on in Mi Control (Privacy tab), which holds its switches.
+android_app {
+    name: "MadridVoipRecorder",
+    srcs: ["src/**/*.java"],
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    // Hidden audio-policy APIs (AudioPolicy, AudioMix), so the full platform and its key. A
+    // plain /system priv-app: platform_apis is not allowed on product or system_ext here.
+    platform_apis: true,
+    certificate: "platform",
+    privileged: true,
+    optimize: { enabled: false },
+    required: ["privapp-permissions-com.madrid.voiprecorder.xml"],
+}
+
+// Without this list the phone does not boot: see the file.
+prebuilt_etc {
+    name: "privapp-permissions-com.madrid.voiprecorder.xml",
+    src: "privapp-permissions-com.madrid.voiprecorder.xml",
+    sub_dir: "permissions",
+}

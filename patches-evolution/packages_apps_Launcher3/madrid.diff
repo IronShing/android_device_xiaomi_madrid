@@ -1,0 +1,811 @@
+diff --git a/quickstep/AndroidManifest.xml b/quickstep/AndroidManifest.xml
+index e8d372c65f2..9d30f300377 100644
+--- a/quickstep/AndroidManifest.xml
++++ b/quickstep/AndroidManifest.xml
+@@ -30,6 +30,7 @@
+     <uses-permission android:name="android.permission.REMOVE_TASKS"/>
+     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS"/>
+     <uses-permission android:name="android.permission.MANAGE_ACTIVITY_TASKS"/>
++    <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES"/>
+     <uses-permission android:name="android.permission.INTERNAL_SYSTEM_WINDOW"/>
+     <uses-permission android:name="android.permission.STATUS_BAR"/>
+     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE"/>
+@@ -42,6 +43,11 @@
+     <uses-permission android:name="android.permission.ACCESS_SHORTCUTS"/>
+     <uses-permission android:name="android.permission.READ_REMOTE_TASKS"/>
+     <uses-permission android:name="android.permission.REQUEST_TASK_HANDOFF"/>
++    <!-- Circle to Search: ContextualSearchManagerService.startContextualSearch enforces this
++         (signature|privileged). AOSP Launcher3 never requested it (Pixel's NexusLauncher does),
++         so the nav-handle long press logged "invocation successful" and then died with a
++         SecurityException in system_server. Allowlisted in frameworks/base/data/etc. -->
++    <uses-permission android:name="android.permission.ACCESS_CONTEXTUAL_SEARCH"/>
+ 
+     <uses-permission android:name="android.permission.REPORT_UI_LATENCY_STATS"
+                      android:featureFlag="com.android.server.ui_latency_stats.ui_latency_stats_service" />
+diff --git a/quickstep/src/com/android/launcher3/dagger/Modules.kt b/quickstep/src/com/android/launcher3/dagger/Modules.kt
+index 577777013ad..b4d880cdc6d 100644
+--- a/quickstep/src/com/android/launcher3/dagger/Modules.kt
++++ b/quickstep/src/com/android/launcher3/dagger/Modules.kt
+@@ -336,6 +336,7 @@ object TaskOverlayModule {
+     ): List<TaskShortcutFactory> =
+         listOf(
+             TaskShortcutFactory.APP_INFO,
++            TaskShortcutFactory.FORCE_STOP,
+             TaskShortcutFactory.SPLIT_SELECT,
+             TaskShortcutFactory.PIN,
+             TaskShortcutFactory.INSTALL,
+diff --git a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+index ea1949b625f..903667e1b40 100644
+--- a/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
++++ b/quickstep/src/com/android/launcher3/uioverrides/QuickstepLauncher.java
+@@ -59,6 +59,7 @@ import static com.android.launcher3.popup.SystemShortcut.APP_INFO;
+ import static com.android.launcher3.popup.SystemShortcut.APP_LOCK;
+ import static com.android.launcher3.popup.SystemShortcut.BUBBLE_SHORTCUT;
+ import static com.android.launcher3.popup.SystemShortcut.DONT_SUGGEST_APP;
++import static com.android.launcher3.popup.SystemShortcut.FORCE_STOP;
+ import static com.android.launcher3.popup.SystemShortcut.INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.PRIVATE_PROFILE_INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.REMOVE;
+@@ -525,7 +526,8 @@ public class QuickstepLauncher extends Launcher implements RecentsViewContainer,
+     public Stream<SystemShortcut.Factory> getSupportedShortcuts(ItemInfo itemInfo) {
+         // Order matters as it affects order of appearance in popup container
+         List<SystemShortcut.Factory> shortcuts = new ArrayList(Arrays.asList(
+-                APP_INFO, WellbeingModel.SHORTCUT_FACTORY, mHotseatPredictionController));
++                APP_INFO, FORCE_STOP, WellbeingModel.SHORTCUT_FACTORY,
++                mHotseatPredictionController));
+         int container = itemInfo.container;
+         if (canPinAppWithContextMenu()
+                 && DisplayController.getInfo(this).getShowDesktopTaskbarForFreeformDisplay()
+diff --git a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+index a8ac4e021d9..1c1e5182d43 100644
+--- a/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
++++ b/quickstep/src/com/android/quickstep/TaskShortcutFactory.java
+@@ -124,6 +124,23 @@ public interface TaskShortcutFactory {
+         }
+     };
+ 
++    TaskShortcutFactory FORCE_STOP = new TaskShortcutFactory() {
++        @Override
++        public List<SystemShortcut> getShortcuts(RecentsViewContainer container,
++                TaskContainer taskContainer) {
++            if (taskContainer.getItemInfo().getTargetPackage() == null) {
++                return null;
++            }
++            return Collections.singletonList(new SystemShortcut.ForceStop(container,
++                    taskContainer.getItemInfo(), taskContainer.getTaskView()));
++        }
++
++        @Override
++        public boolean showForGroupedTask() {
++            return true;
++        }
++    };
++
+     class SplitSelectSystemShortcut extends SystemShortcut {
+         private final TaskContainer mTaskContainer;
+         private final SplitPositionOption mSplitPositionOption;
+diff --git a/res/drawable/ic_force_stop.xml b/res/drawable/ic_force_stop.xml
+new file mode 100644
+index 00000000000..fcb1795b076
+--- /dev/null
++++ b/res/drawable/ic_force_stop.xml
+@@ -0,0 +1,10 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q534,800 582,782Q630,764 670,732L228,290Q196,330 178,378Q160,426 160,480Q160,614 253,707Q346,800 480,800ZM732,670Q764,630 782,582Q800,534 800,480Q800,346 707,253Q614,160 480,160Q426,160 378,178Q330,196 290,228L732,670Z"/>
++</vector>
+diff --git a/res/values/dimens.xml b/res/values/dimens.xml
+index 3080030597d..25d1518f27a 100644
+--- a/res/values/dimens.xml
++++ b/res/values/dimens.xml
+@@ -120,6 +120,8 @@
+     <!-- margin adjustment for layout relative to bottom of search container -->
+     <!-- if the search container is obscuring things, try adjusting this -->
+     <dimen name="all_apps_search_bar_bottom_adjustment">-6dp</dimen>
++    <!-- NX809J: extra gap above the bottom (nav) inset when the search bar is bottom-anchored. -->
++    <dimen name="all_apps_search_bar_bottom_lift">16dp</dimen>
+     <dimen name="all_apps_empty_search_message_top_offset">40dp</dimen>
+     <dimen name="all_apps_search_top_row_extra_height">4dp</dimen>
+     <dimen name="all_apps_header_pill_height">48dp</dimen>
+diff --git a/res/values/strings.xml b/res/values/strings.xml
+index f709a698e6b..4755428b709 100644
+--- a/res/values/strings.xml
++++ b/res/values/strings.xml
+@@ -250,6 +250,8 @@
+     <!-- Accessibility confirmation for item unpinned from taskbar. [CHAR_LIMIT=NONE] -->
+     <string name="app_removed_from_taskbar">App removed from Taskbar</string>
+     <!-- Label for remove item system shortcut [CHAR_LIMIT=20] -->
++    <string name="force_stop_system_shortcut_label">Force stop</string>
++    <string name="force_stop_done">Stopped</string>
+     <string name="remove_system_shortcut_label">Remove</string>
+     <!-- Context menu action for a file/folder on the home screen which copies the item. [CHAR_LIMIT=20] -->
+     <string name="home_screen_files_context_menu_copy_label">Copy</string>
+@@ -436,6 +438,18 @@
+     <string name="auto_add_shortcuts_label">Add app icons to home screen</string>
+     <!-- Text description of the setting that allows the automatic placement of launcher shortcuts for applications and games installed on the device [CHAR LIMIT=NONE] -->
+     <string name="auto_add_shortcuts_description">For new apps</string>
++    <!-- Themed icons preference [CHAR LIMIT=30] -->
++    <string name="themed_icons_title">Themed icons</string>
++    <!-- Themed icons preference summary [CHAR LIMIT=100] -->
++    <string name="themed_icons_description">Tint icons that support it to match your wallpaper colours</string>
++    <!-- Drawer search bar position [CHAR LIMIT=40] -->
++    <string name="search_bar_bottom_title">Search bar at bottom</string>
++    <!-- [CHAR LIMIT=100] -->
++    <string name="search_bar_bottom_description">Move the app drawer search bar to the bottom, within thumb reach</string>
++    <!-- Recent apps on search [CHAR LIMIT=40] -->
++    <string name="search_recent_apps_title">Recent apps on search</string>
++    <!-- [CHAR LIMIT=100] -->
++    <string name="search_recent_apps_description">Show recently used apps when you tap the search bar</string>
+ 
+     <!-- Label on an icon that references an uninstalled package, for which we have no information about when it might be installed. [CHAR_LIMIT=15] -->
+     <string name="package_state_unknown">Unknown</string>
+diff --git a/res/xml/launcher_preferences.xml b/res/xml/launcher_preferences.xml
+index 3ef77952145..1af91fe7188 100644
+--- a/res/xml/launcher_preferences.xml
++++ b/res/xml/launcher_preferences.xml
+@@ -104,4 +104,31 @@
+         android:key="pref_trust_apps"
+         android:title="@string/trust_apps_manager_name" />
+ 
++    <!-- Themed (monochrome) icons toggle. AOSP Launcher3 supports themed icons natively; on
++         Pixel the switch lives in Google's Wallpaper & style app, which a de-Googled/microG
++         build does not ship, so we surface it here. Backed by ThemeManager (not SharedPrefs),
++         hence persistent=false. -->
++    <SwitchPreference
++        android:key="pref_themed_icons"
++        android:title="@string/themed_icons_title"
++        android:summary="@string/themed_icons_description"
++        android:persistent="false" />
++
++    <!-- App-drawer search bar behaviour (NX809J). Default off = stock top search bar, so the
++         default drawer is unchanged; enabling moves the search bar to the bottom and, optionally,
++         shows recently used apps when the field is focused with an empty query. -->
++    <SwitchPreference
++        android:key="pref_search_bar_bottom"
++        android:title="@string/search_bar_bottom_title"
++        android:summary="@string/search_bar_bottom_description"
++        android:defaultValue="false"
++        android:persistent="true" />
++
++    <SwitchPreference
++        android:key="pref_search_recent_apps"
++        android:title="@string/search_recent_apps_title"
++        android:summary="@string/search_recent_apps_description"
++        android:defaultValue="false"
++        android:persistent="true" />
++
+ </androidx.preference.PreferenceScreen>
+diff --git a/src/com/android/launcher3/Launcher.java b/src/com/android/launcher3/Launcher.java
+index 9d3341aa308..e42053d9e62 100644
+--- a/src/com/android/launcher3/Launcher.java
++++ b/src/com/android/launcher3/Launcher.java
+@@ -90,6 +90,7 @@ import static com.android.launcher3.model.ItemInstallQueue.FLAG_DRAG_AND_DROP;
+ import static com.android.launcher3.model.data.ItemInfoWithIcon.FLAG_NOT_PINNABLE;
+ import static com.android.launcher3.popup.SystemShortcut.ADD_TO_HOME_SCREEN;
+ import static com.android.launcher3.popup.SystemShortcut.APP_INFO;
++import static com.android.launcher3.popup.SystemShortcut.FORCE_STOP;
+ import static com.android.launcher3.popup.SystemShortcut.INSTALL;
+ import static com.android.launcher3.popup.SystemShortcut.REMOVE;
+ import static com.android.launcher3.popup.SystemShortcut.WIDGETS;
+@@ -2805,18 +2806,18 @@ public class Launcher extends StatefulActivity<LauncherState>
+     public Stream<SystemShortcut.Factory> getSupportedShortcuts(ItemInfo itemInfo) {
+         int container = itemInfo.container;
+         if (container == CONTAINER_DESKTOP || container == CONTAINER_HOTSEAT) {
+-            return Stream.of(APP_INFO, WIDGETS, INSTALL, REMOVE);
++            return Stream.of(APP_INFO, FORCE_STOP, WIDGETS, INSTALL, REMOVE);
+         } else if (container == CONTAINER_ALL_APPS || container == CONTAINER_ALL_APPS_PREDICTION) {
+             // TODO(b/444744861): Update private space apps to have its own container.
+             boolean isPinnable = itemInfo instanceof ItemInfoWithIcon info
+                     && (info.runtimeStatusFlags & FLAG_NOT_PINNABLE) == 0;
+             if (isPinnable) {
+-                return Stream.of(APP_INFO, WIDGETS, INSTALL, ADD_TO_HOME_SCREEN);
++                return Stream.of(APP_INFO, FORCE_STOP, WIDGETS, INSTALL, ADD_TO_HOME_SCREEN);
+             } else {
+-                return Stream.of(APP_INFO, WIDGETS, INSTALL);
++                return Stream.of(APP_INFO, FORCE_STOP, WIDGETS, INSTALL);
+             }
+         }
+-        return Stream.of(APP_INFO, WIDGETS, INSTALL);
++        return Stream.of(APP_INFO, FORCE_STOP, WIDGETS, INSTALL);
+     }
+ 
+     /**
+diff --git a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
+index b5d4b5de847..7b36350f2d0 100644
+--- a/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
++++ b/src/com/android/launcher3/allapps/ActivityAllAppsContainerView.java
+@@ -55,6 +55,7 @@ import android.view.View;
+ import android.view.ViewGroup;
+ import android.view.ViewOutlineProvider;
+ import android.view.WindowInsets;
++import android.view.WindowInsetsAnimation;
+ import android.widget.Button;
+ import android.widget.RelativeLayout;
+ 
+@@ -74,6 +75,7 @@ import com.android.launcher3.DropTarget.DragObject;
+ import com.android.launcher3.Flags;
+ import com.android.launcher3.Insettable;
+ import com.android.launcher3.InsettableFrameLayout;
++import com.android.launcher3.LauncherPrefs;
+ import com.android.launcher3.R;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
+@@ -287,6 +289,18 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+             // focused by default. It's added to end of the children list, so it needs to be
+             // explicitly marked as focused by default.
+             mSearchContainer.setFocusedByDefault(true);
++            // NX809J: optional bottom search bar (Home settings -> "Search bar at bottom").
++            // Re-anchor the search box to the bottom of the drawer; the grid/header are moved
++            // above it in rebindAdapters()/setupHeader(). Default off, so the stock top layout
++            // is unchanged for everyone who leaves it off.
++            if (isSearchBarBottom()
++                    && mSearchContainer.getLayoutParams() instanceof RelativeLayout.LayoutParams) {
++                RelativeLayout.LayoutParams slp =
++                        (RelativeLayout.LayoutParams) mSearchContainer.getLayoutParams();
++                slp.removeRule(RelativeLayout.ALIGN_PARENT_TOP);
++                slp.addRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
++                mSearchContainer.setLayoutParams(slp);
++            }
+         }
+         mSearchUiManager = (SearchUiManager) mSearchContainer;
+     }
+@@ -322,6 +336,8 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+                         : android.R.color.system_accent2_200);
+ 
+         mSearchUiManager.initializeSearch(this);
++        // NX809J: keep the bottom-anchored search box above the keyboard when it opens.
++        installBottomSearchImeRide();
+         if (useModelRepositoryBinding()) {
+             ViewEx.registerLifecycleTask(this,
+                     () -> StringCacheRepository.getStringCache(getContext())
+@@ -346,6 +362,29 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+     protected void onDetachedFromWindow() {
+         super.onDetachedFromWindow();
+         mActivityContext.removeOnDeviceProfileChangeListener(this);
++        // NX809J bottom search bar: never leave the box translated up when the drawer is torn
++        // down (e.g. dismissed while the keyboard was still animating out).
++        if (mSearchContainer != null) {
++            mSearchContainer.setTranslationY(0f);
++        }
++    }
++
++    @Override
++    protected void onLayout(boolean changed, int l, int t, int r, int b) {
++        super.onLayout(changed, l, t, r, b);
++        // NX809J bottom search bar self-heal: the drawer is not detached when dismissed and the
++        // insets don't change on reopen, so the earlier reset paths can miss a translationY left
++        // over from a drawer closed mid-IME-animation -- and the bar reopens floating in the
++        // middle. onLayout runs on every drawer open, so clamp it here: with no keyboard up, the
++        // bar must sit flat. During a real keyboard ride the IME is visible, so this leaves it.
++        if (isSearchBarBottom() && mSearchContainer != null) {
++            final WindowInsets root = getRootWindowInsets();
++            if (root == null || !root.isVisible(WindowInsets.Type.ime())) {
++                if (mSearchContainer.getTranslationY() != 0f) {
++                    mSearchContainer.setTranslationY(0f);
++                }
++            }
++        }
+     }
+ 
+     public SearchUiManager getSearchUiManager() {
+@@ -733,6 +772,9 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+         if (isSearchBarFloating()) {
+             alignParentTop(rvContainer, showTabs);
+             alignParentTop(getSearchRecyclerView(), /* tabs= */ false);
++        } else if (isSearchBarBottom()) {
++            alignAboveSearchContainer(rvContainer);
++            alignAboveSearchContainer(getSearchRecyclerView());
+         } else {
+             layoutBelowSearchContainer(rvContainer, showTabs);
+             layoutBelowSearchContainer(getSearchRecyclerView(), /* tabs= */ false);
+@@ -754,8 +796,13 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+                 tabsHidden);
+ 
+         int padding = mHeader.getMaxTranslation();
++        // NX809J bottom search bar: reserve room at the BOTTOM so the last app row is not
++        // hidden behind the (now bottom-anchored) search box. Estimated from its dimens; the
++        // container measures 0 here pre-layout.
++        int bottomSearchPad = bottomSearchBarPadding();
+         for (int i = 0; i < mAH.size(); i++) {
+             final AdapterHolder adapterHolder = mAH.get(i);
++            adapterHolder.mPadding.bottom = bottomSearchPad;
+             // Search and other adapters need to be handled a bit differently; otherwise, when
+             // when leaving search, the All Apps view may be noticeably shifted downward because
+             // its padding was unnecessarily impacted, and never restored, upon entering search.
+@@ -775,6 +822,8 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+         removeCustomRules(mHeader);
+         if (isSearchBarFloating()) {
+             alignParentTop(mHeader, false /* includeTabsMargin */);
++        } else if (isSearchBarBottom()) {
++            alignAboveSearchContainer(mHeader);
+         } else {
+             layoutBelowSearchContainer(mHeader, false /* includeTabsMargin */);
+         }
+@@ -940,6 +989,33 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+                         : 0;
+     }
+ 
++    /** NX809J: whether the drawer search bar should sit at the bottom (Home settings toggle). */
++    protected boolean isSearchBarBottom() {
++        return !isSearchBarFloating()
++                && LauncherPrefs.getPrefs(getContext()).getBoolean("pref_search_bar_bottom", false);
++    }
++
++    /** Extra bottom padding to clear the bottom-anchored search bar (0 when it is at the top). */
++    private int bottomSearchBarPadding() {
++        if (!isSearchBarBottom()) {
++            return 0;
++        }
++        return getResources().getDimensionPixelSize(R.dimen.all_apps_search_bar_field_height)
++                + getResources().getDimensionPixelSize(R.dimen.all_apps_search_bar_bottom_padding)
++                + getResources().getDimensionPixelSize(R.dimen.all_apps_search_bar_bottom_lift);
++    }
++
++    /** Anchor a view to fill from the parent top down to just above the (bottom) search bar. */
++    private void alignAboveSearchContainer(View v) {
++        if (!(v.getLayoutParams() instanceof RelativeLayout.LayoutParams)) {
++            return;
++        }
++        RelativeLayout.LayoutParams layoutParams = (LayoutParams) v.getLayoutParams();
++        layoutParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
++        layoutParams.addRule(RelativeLayout.ABOVE, R.id.search_container_all_apps);
++        layoutParams.topMargin = 0;
++    }
++
+     private void removeCustomRules(View v) {
+         if (!(v.getLayoutParams() instanceof RelativeLayout.LayoutParams)) {
+             return;
+@@ -1209,6 +1285,77 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+                     grid.getAllAppsProfile().getLeftRightMargin(), 0);
+         }
+         InsettableFrameLayout.dispatchInsets(this, insets);
++
++        // NX809J bottom search bar: lift it above the bottom (nav/gesture) inset so it isn't
++        // cropped by the screen edge, plus a small extra gap so it sits a touch higher. The IME
++        // is NOT part of this Rect (the window is SOFT_INPUT_ADJUST_NOTHING); the keyboard ride
++        // is handled separately by the WindowInsetsAnimation callback in onFinishInflate().
++        if (isSearchBarBottom() && mSearchContainer != null
++                && mSearchContainer.getLayoutParams() instanceof MarginLayoutParams) {
++            MarginLayoutParams slp = (MarginLayoutParams) mSearchContainer.getLayoutParams();
++            int wanted = insets.bottom
++                    + getResources().getDimensionPixelSize(R.dimen.all_apps_search_bar_bottom_lift);
++            if (slp.bottomMargin != wanted) {
++                slp.bottomMargin = wanted;
++                mSearchContainer.setLayoutParams(slp);
++            }
++            // Self-heal: recompute the IME lift from the live insets on every layout pass
++            // (drawer open, rotation, config change). If the WindowInsetsAnimation callback
++            // ever misses its settle frame -- e.g. the drawer is dismissed mid-animation --
++            // the bar could be left translated up with no keyboard; this snaps it back.
++            WindowInsets root = getRootWindowInsets();
++            if (root != null) {
++                applyBottomSearchImeLift(root);
++            } else {
++                mSearchContainer.setTranslationY(0f);
++            }
++        }
++    }
++
++    /**
++     * NX809J bottom search bar: with SOFT_INPUT_ADJUST_NOTHING the window never pans for the
++     * keyboard, so a bottom-anchored search box would be hidden behind the IME on focus. Ride
++     * it up with the keyboard by translating it above the IME inset. The parent root callback
++     * uses DISPATCH_MODE_CONTINUE_ON_SUBTREE, so this child callback receives the animation.
++     */
++    private void installBottomSearchImeRide() {
++        if (mSearchContainer == null) {
++            return;
++        }
++        mSearchContainer.setWindowInsetsAnimationCallback(
++                new WindowInsetsAnimation.Callback(
++                        WindowInsetsAnimation.Callback.DISPATCH_MODE_STOP) {
++                    @Override
++                    public WindowInsets onProgress(WindowInsets insets,
++                            List<WindowInsetsAnimation> running) {
++                        applyBottomSearchImeLift(insets);
++                        return insets;
++                    }
++
++                    @Override
++                    public void onEnd(WindowInsetsAnimation animation) {
++                        WindowInsets root = getRootWindowInsets();
++                        if (root != null) {
++                            applyBottomSearchImeLift(root);
++                        }
++                    }
++                });
++    }
++
++    /** Translate the (bottom) search box so its bottom stays just above the IME. */
++    private void applyBottomSearchImeLift(WindowInsets insets) {
++        if (mSearchContainer == null) {
++            return;
++        }
++        if (!isSearchBarBottom() || !insets.isVisible(WindowInsets.Type.ime())) {
++            // No bottom bar, or the keyboard isn't actually up -> the bar must sit flat.
++            mSearchContainer.setTranslationY(0f);
++            return;
++        }
++        int imeBottom = insets.getInsets(WindowInsets.Type.ime()).bottom;
++        int navBottom = insets.getInsets(WindowInsets.Type.navigationBars()).bottom;
++        float lift = Math.max(0, imeBottom - navBottom);
++        mSearchContainer.setTranslationY(-lift);
+     }
+ 
+     /**
+@@ -1267,7 +1414,7 @@ public class ActivityAllAppsContainerView<T extends Context & ActivityContext>
+     }
+ 
+     private void applyAdapterSideAndBottomPaddings(DeviceProfile grid) {
+-        int bottomPadding = Math.max(mInsets.bottom, mNavBarScrimHeight);
++        int bottomPadding = Math.max(mInsets.bottom, mNavBarScrimHeight) + bottomSearchBarPadding();
+         mAH.forEach(adapterHolder -> {
+             adapterHolder.mPadding.bottom = bottomPadding;
+             adapterHolder.mPadding.left = grid.getAllAppsProfile().getPadding().left;
+diff --git a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+index 404943d13f8..3c76f64351f 100644
+--- a/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
++++ b/src/com/android/launcher3/allapps/search/AppsSearchContainerLayout.java
+@@ -36,6 +36,7 @@ import android.view.ViewGroup.MarginLayoutParams;
+ import com.android.launcher3.DeviceProfile;
+ import com.android.launcher3.ExtendedEditText;
+ import com.android.launcher3.Insettable;
++import com.android.launcher3.LauncherPrefs;
+ import com.android.launcher3.R;
+ import com.android.launcher3.Utilities;
+ import com.android.launcher3.allapps.ActivityAllAppsContainerView;
+@@ -43,11 +44,14 @@ import com.android.launcher3.allapps.AllAppsStore;
+ import com.android.launcher3.allapps.BaseAllAppsAdapter.AdapterItem;
+ import com.android.launcher3.allapps.PrivateProfileManager;
+ import com.android.launcher3.allapps.SearchUiManager;
++import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.search.SearchCallback;
+ import com.android.launcher3.util.ApiWrapper;
++import com.android.launcher3.util.ComponentKey;
+ import com.android.launcher3.views.ActivityContext;
+ 
+ import java.util.ArrayList;
++import java.util.List;
+ 
+ /**
+  * Layout to contain the All-apps search UI.
+@@ -197,9 +201,67 @@ public class AppsSearchContainerLayout extends ExtendedEditText
+         mSearchQueryBuilder.clear();
+         mSearchQueryBuilder.clearSpans();
+         Selection.setSelection(mSearchQueryBuilder, 0);
++        // NX809J: when "recent apps on search" is on and the box is still focused with nothing
++        // typed, keep the drawer in search mode and show the recents grid instead of returning
++        // to the A-Z list. This path fires when the user deletes the query back to empty.
++        if (maybeShowRecentApps()) {
++            return;
++        }
+         mAppsView.onClearSearchResult();
+     }
+ 
++    @Override
++    protected void onFocusChanged(boolean focused, int direction, Rect previouslyFocusedRect) {
++        super.onFocusChanged(focused, direction, previouslyFocusedRect);
++        // NX809J: recent-apps-on-search behaviour.
++        if (mAppsView == null) {
++            return;
++        }
++        if (focused) {
++            maybeShowRecentApps();
++        } else if (isSearchQueryEmpty()) {
++            // Leaving an empty box: drop the recents grid and restore the normal A-Z list.
++            mAppsView.onClearSearchResult();
++        }
++    }
++
++    /**
++     * NX809J: if the "recent apps on search" toggle is on and the box is focused with an empty
++     * query, push the MRU apps into the search results grid. Returns true if it did.
++     */
++    private boolean maybeShowRecentApps() {
++        if (!isRecentAppsEnabled() || !isFocused() || !isSearchQueryEmpty()) {
++            return false;
++        }
++        ArrayList<AdapterItem> items = buildRecentAppItems();
++        if (items == null || items.isEmpty()) {
++            return false;
++        }
++        mAppsView.setSearchResults(items);
++        return true;
++    }
++
++    private boolean isRecentAppsEnabled() {
++        return LauncherPrefs.getPrefs(getContext())
++                .getBoolean("pref_search_recent_apps", false);
++    }
++
++    private ArrayList<AdapterItem> buildRecentAppItems() {
++        List<ComponentKey> recents = RecentAppsTracker.getRecents(getContext());
++        if (recents.isEmpty()) {
++            return null;
++        }
++        AllAppsStore store = mAppsView.getAppsStore();
++        ArrayList<AdapterItem> items = new ArrayList<>(recents.size());
++        for (ComponentKey key : recents) {
++            AppInfo info = store.getApp(key);
++            if (info != null) {
++                items.add(AdapterItem.asApp(info));
++            }
++        }
++        return items;
++    }
++
+     @Override
+     public void setInsets(Rect insets) {
+         MarginLayoutParams mlp = (MarginLayoutParams) getLayoutParams();
+diff --git a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
+index c45f1e084b0..fc099d03442 100644
+--- a/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
++++ b/src/com/android/launcher3/allapps/search/DefaultAppSearchAlgorithm.java
+@@ -39,7 +39,10 @@ import java.util.List;
+  */
+ public class DefaultAppSearchAlgorithm implements SearchAlgorithm<AdapterItem> {
+ 
+-    private static final int MAX_RESULTS_COUNT = 5;
++    // AOSP caps app search at 5 (one row of the Pixel-style result strip). Our results are a
++    // scrolling grid, so show every match: with 5 the query "c" hides Cx File Explorer behind
++    // Camera/Contacts/Clock/Calendar/Calculator until the query is narrowed.
++    private static final int MAX_RESULTS_COUNT = Integer.MAX_VALUE;
+ 
+     private final LauncherAppState mAppState;
+     private final Handler mResultHandler;
+diff --git a/src/com/android/launcher3/allapps/search/RecentAppsTracker.java b/src/com/android/launcher3/allapps/search/RecentAppsTracker.java
+new file mode 100644
+index 00000000000..91088df4e07
+--- /dev/null
++++ b/src/com/android/launcher3/allapps/search/RecentAppsTracker.java
+@@ -0,0 +1,106 @@
++/*
++ * Copyright (C) 2015 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.launcher3.allapps.search;
++
++import android.content.ComponentName;
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.os.UserHandle;
++import android.text.TextUtils;
++
++import com.android.launcher3.pm.UserCache;
++import com.android.launcher3.util.ComponentKey;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * NX809J: a tiny most-recently-used list of launched apps, persisted across reboots, used by the
++ * app-drawer search box to show "recently opened apps" when it is focused with an empty query
++ * (Home settings -> "Recent apps on search"). Self-contained: no app-prediction service needed.
++ *
++ * <p>Each entry is stored as {@code flattenedComponent@userSerial} so it survives a reboot (raw
++ * {@link UserHandle} does not serialize stably). Newest first, capped at {@link #MAX_RECENTS}.
++ */
++public final class RecentAppsTracker {
++
++    private static final String PREFS = "nx809j_recent_apps";
++    private static final String KEY = "recent";
++    private static final String SEP = "\n";
++    private static final String AT = "@";
++    private static final int MAX_RECENTS = 8;
++
++    private RecentAppsTracker() {}
++
++    /** Record an app launch. Moves it to the front of the MRU list. */
++    public static void recordLaunch(Context ctx, ComponentName cn, UserHandle user) {
++        if (cn == null || user == null) {
++            return;
++        }
++        long serial = UserCache.INSTANCE.get(ctx).getSerialNumberForUser(user);
++        String token = cn.flattenToShortString() + AT + serial;
++        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++        ArrayList<String> list = loadTokens(sp);
++        list.remove(token);
++        list.add(0, token);
++        while (list.size() > MAX_RECENTS) {
++            list.remove(list.size() - 1);
++        }
++        sp.edit().putString(KEY, TextUtils.join(SEP, list)).apply();
++    }
++
++    /** The current MRU list as {@link ComponentKey}s, newest first. Never null; may be empty. */
++    public static List<ComponentKey> getRecents(Context ctx) {
++        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++        UserCache userCache = UserCache.INSTANCE.get(ctx);
++        ArrayList<ComponentKey> out = new ArrayList<>();
++        for (String token : loadTokens(sp)) {
++            int at = token.lastIndexOf(AT);
++            if (at <= 0) {
++                continue;
++            }
++            ComponentName cn = ComponentName.unflattenFromString(token.substring(0, at));
++            if (cn == null) {
++                continue;
++            }
++            long serial;
++            try {
++                serial = Long.parseLong(token.substring(at + AT.length()));
++            } catch (NumberFormatException e) {
++                continue;
++            }
++            UserHandle user = userCache.getUserForSerialNumber(serial);
++            if (user == null) {
++                continue;
++            }
++            out.add(new ComponentKey(cn, user));
++        }
++        return out;
++    }
++
++    private static ArrayList<String> loadTokens(SharedPreferences sp) {
++        ArrayList<String> list = new ArrayList<>();
++        String stored = sp.getString(KEY, "");
++        if (!TextUtils.isEmpty(stored)) {
++            for (String t : stored.split(SEP)) {
++                if (!t.isEmpty()) {
++                    list.add(t);
++                }
++            }
++        }
++        return list;
++    }
++}
+diff --git a/src/com/android/launcher3/popup/SystemShortcut.java b/src/com/android/launcher3/popup/SystemShortcut.java
+index 2bfa140d89f..3e6249d270a 100644
+--- a/src/com/android/launcher3/popup/SystemShortcut.java
++++ b/src/com/android/launcher3/popup/SystemShortcut.java
+@@ -13,6 +13,8 @@ import static com.android.launcher3.testing.shared.ResourceUtils.INVALID_RESOURC
+ 
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.app.ActivityManager;
++import android.widget.Toast;
+ import android.content.Intent;
+ import android.content.pm.ShortcutInfo;
+ import android.graphics.Rect;
+@@ -269,6 +271,44 @@ public abstract class SystemShortcut<T extends ActivityContext> extends ItemInfo
+         }
+     }
+ 
++    public static final Factory<ActivityContext> FORCE_STOP = (activity, itemInfo, originalView) -> {
++        if (itemInfo.getTargetPackage() == null) {
++            return null;
++        }
++        return new ForceStop<>(activity, itemInfo, originalView);
++    };
++
++    public static class ForceStop<T extends ActivityContext> extends SystemShortcut<T> {
++
++        public ForceStop(T target, ItemInfo itemInfo, @NonNull View originalView) {
++            super(R.drawable.ic_force_stop, R.string.force_stop_system_shortcut_label, target,
++                    itemInfo, originalView, false);
++        }
++
++        @Override
++        public void onClick(View view) {
++            AbstractFloatingView.closeAllOpenViewsExcept(mTarget, TYPE_FOLDER);
++            Context context = view.getContext();
++            String pkg = mItemInfo.getTargetPackage();
++            if (pkg == null) {
++                return;
++            }
++            try {
++                // ActivityManager.forceStopPackage() is @hide, and this app module builds
++                // against sdk_version "current" (public SDK) where it isn't on the compile
++                // classpath. We hold FORCE_STOP_PACKAGES (privileged system_ext app), so the
++                // method is callable at runtime -- reach it reflectively. Any failure (missing
++                // permission, method gone) falls back to App Info so the tap still does something.
++                ActivityManager am = context.getSystemService(ActivityManager.class);
++                ActivityManager.class.getMethod("forceStopPackage", String.class).invoke(am, pkg);
++                Toast.makeText(context, R.string.force_stop_done, Toast.LENGTH_SHORT).show();
++            } catch (ReflectiveOperationException | SecurityException | NullPointerException e) {
++                // No FORCE_STOP_PACKAGES permission (or reflection failed): fall back to App Info.
++                PackageManagerHelper.startDetailsActivityForInfo(context, mItemInfo, null, null);
++            }
++        }
++    }
++
+     public static final Factory<ActivityContext> REMOVE = RemoveApp::new;
+ 
+     public static class RemoveApp<T extends ActivityContext> extends SystemShortcut<T> {
+diff --git a/src/com/android/launcher3/settings/SettingsActivity.java b/src/com/android/launcher3/settings/SettingsActivity.java
+index fdcdfda2de9..b634b33c168 100644
+--- a/src/com/android/launcher3/settings/SettingsActivity.java
++++ b/src/com/android/launcher3/settings/SettingsActivity.java
+@@ -49,6 +49,7 @@ import androidx.fragment.app.Fragment;
+ import androidx.fragment.app.FragmentActivity;
+ import androidx.fragment.app.FragmentManager;
+ import androidx.preference.Preference;
++import androidx.preference.SwitchPreference;
+ import androidx.preference.PreferenceFragmentCompat;
+ import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartFragmentCallback;
+ import androidx.preference.PreferenceFragmentCompat.OnPreferenceStartScreenCallback;
+@@ -60,6 +61,7 @@ import androidx.recyclerview.widget.RecyclerView;
+ import com.android.launcher3.BuildConfig;
+ import com.android.launcher3.InvariantDeviceProfile;
+ import com.android.launcher3.LauncherFiles;
++import com.android.launcher3.graphics.ThemeManager;
+ import com.android.launcher3.R;
+ import com.android.launcher3.display.DisplayController;
+ import com.android.launcher3.display.LauncherDisplayInfo;
+@@ -82,6 +84,7 @@ public class SettingsActivity extends FragmentActivity
+     public static final String FIXED_LANDSCAPE_MODE = "pref_fixed_landscape_mode";
+ 
+     private static final String NOTIFICATION_DOTS_PREFERENCE_KEY = "pref_icon_badging";
++    private static final String THEMED_ICONS_PREFERENCE_KEY = "pref_themed_icons";
+ 
+     private static final String SHOW_HOTSEAT_QSB_KEY = "pref_show_hotseat_qsb";
+ 
+@@ -341,6 +344,19 @@ public class SettingsActivity extends FragmentActivity
+             switch (preference.getKey()) {
+                 case NOTIFICATION_DOTS_PREFERENCE_KEY:
+                     return BuildConfig.NOTIFICATION_DOTS_ENABLED;
++                case THEMED_ICONS_PREFERENCE_KEY: {
++                    // AOSP Launcher3 has themed icons; the toggle normally lives in Google's
++                    // Wallpaper & style. Surface it here for de-Googled/microG. State is owned by
++                    // ThemeManager (mono theme), not SharedPreferences.
++                    ThemeManager tm = ThemeManager.INSTANCE.get(getContext());
++                    ((SwitchPreference) preference).setChecked(tm.isMonoThemeEnabled());
++                    preference.setOnPreferenceChangeListener((pref, newValue) -> {
++                        ThemeManager.INSTANCE.get(getContext())
++                                .setMonoThemeEnabled((boolean) newValue);
++                        return true;
++                    });
++                    return true;
++                }
+                 case DEVELOPER_OPTIONS_KEY:
+                     if (IS_STUDIO_BUILD) {
+                         preference.setOrder(0);
+diff --git a/src/com/android/launcher3/touch/ItemClickHandler.java b/src/com/android/launcher3/touch/ItemClickHandler.java
+index 9d7c2de7654..38b41dbcfc1 100644
+--- a/src/com/android/launcher3/touch/ItemClickHandler.java
++++ b/src/com/android/launcher3/touch/ItemClickHandler.java
+@@ -31,6 +31,7 @@ import static com.android.launcher3.util.Executors.UI_HELPER_EXECUTOR;
+ import android.app.AlertDialog;
+ import android.content.ComponentName;
+ import android.content.Context;
++import android.content.ComponentName;
+ import android.content.Intent;
+ import android.content.pm.LauncherApps;
+ import android.content.pm.PackageInstaller.SessionInfo;
+@@ -56,6 +57,7 @@ import com.android.launcher3.lineage.trust.db.TrustDatabaseHelper;
+ import com.android.launcher3.logging.InstanceId;
+ import com.android.launcher3.logging.InstanceIdSequence;
+ import com.android.launcher3.logging.StatsLogManager;
++import com.android.launcher3.allapps.search.RecentAppsTracker;
+ import com.android.launcher3.model.data.AppInfo;
+ import com.android.launcher3.model.data.AppPairInfo;
+ import com.android.launcher3.model.data.FolderInfo;
+@@ -387,6 +389,11 @@ public class ItemClickHandler {
+     private static void startAppShortcutOrInfoActivity(View v, ItemInfo item, Launcher launcher) {
+         TestLogging.recordEvent(
+                 TestProtocol.SEQUENCE_MAIN, "start: startAppShortcutOrInfoActivity");
++        // NX809J: remember this launch for the drawer search box's "recent apps" list.
++        ComponentName recentTarget = item.getTargetComponent();
++        if (recentTarget != null) {
++            RecentAppsTracker.recordLaunch(launcher, recentTarget, item.user);
++        }
+         Intent intent = item.getIntent();
+         if (item instanceof ItemInfoWithIcon itemInfoWithIcon) {
+             if ((itemInfoWithIcon.runtimeStatusFlags

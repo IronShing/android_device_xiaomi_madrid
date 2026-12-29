@@ -1,0 +1,19 @@
+diff --git a/qcom_boards.mk b/qcom_boards.mk
+index 9428096..c3b6b51 100644
+--- a/qcom_boards.mk
++++ b/qcom_boards.mk
+@@ -46,3 +46,4 @@ QCOM_BOARD_PLATFORMS += sun
+ 
+ # UM 6.12
+ QCOM_BOARD_PLATFORMS += canoe
++QCOM_BOARD_PLATFORMS += art
+diff --git a/qcom_defs.mk b/qcom_defs.mk
+index 66d7dbd..ec6a4de 100644
+--- a/qcom_defs.mk
++++ b/qcom_defs.mk
+@@ -26,4 +26,4 @@ UM_6_6_FAMILY := $(UM_6_6_FAMILY) $(UM_5_10_FAMILY)
+ UM_5_10_FAMILY :=
+ endif
+ 
+-UM_6_12_FAMILY := canoe
++UM_6_12_FAMILY := canoe art

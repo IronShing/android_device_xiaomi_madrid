@@ -3,8 +3,9 @@
     package="com.madrid.micontrol"
     android:sharedUserId="android.uid.system">
 
-    <!-- The platform certificate grants the signature permissions. The two that are
-         signature|privileged (MEDIA_CONTENT_CONTROL, INTERACT_ACROSS_USERS) are also listed in
+    <!-- The platform certificate grants the signature permissions. Those that are
+         signature|privileged (MEDIA_CONTENT_CONTROL, INTERACT_ACROSS_USERS,
+         WRITE_SECURE_SETTINGS, WATCH_APPOPS, BROADCAST_CLOSE_SYSTEM_DIALOGS) are also listed in
          privapp-permissions-com.madrid.micontrol.xml: a privileged app with one missing there
          stops the boot. Add a line there for every new privileged permission. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -20,10 +21,34 @@
     <uses-permission android:name="android.permission.MANAGE_NOTIFICATION_LISTENERS" />
     <uses-permission android:name="android.permission.MEDIA_CONTENT_CONTROL" />
     <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS" />
+    <!-- Privacy guard publishes its rules, and the Display and Privacy tabs keep their
+         switches, in Settings.Secure / Settings.Global. signature|privileged: in the list. -->
+    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- Privacy guard: the blocked camera / microphone / location attempts, for the prompt
+         that offers a few minutes of access. signature|privileged: in the list. -->
+    <uses-permission android:name="android.permission.WATCH_APPOPS" />
+    <!-- Keeping Xiaomi's camera app offline: its network policy and its phone-home components -->
+    <uses-permission android:name="android.permission.MANAGE_NETWORK_POLICY" />
+    <uses-permission android:name="android.permission.CHANGE_COMPONENT_ENABLED_STATE" />
+    <!-- Privacy guard and SMS codes: nobody ever prompts a persistent system app, so it grants
+         itself these two runtime permissions at start. GRANT_RUNTIME_PERMISSIONS is
+         signature|installer|verifier: the platform certificate is enough. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.GRANT_RUNTIME_PERMISSIONS" />
+    <!-- Closes the notification shade after "Copy code". signature|privileged: in the list. -->
+    <uses-permission android:name="android.permission.BROADCAST_CLOSE_SYSTEM_DIALOGS" />
+    <!-- Privacy guard: is Android Auto projecting, for the apps allowed the microphone and
+         location in the car. Plain signature. -->
+    <uses-permission android:name="android.permission.READ_PROJECTION_STATE" />
+    <!-- Speech recognition notice: the framework sends who asked for recognition only to a
+         receiver holding this. signature|installer|module|role: the certificate is enough. -->
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
     <application
         android:name=".MiApp"
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
         android:persistent="true"
         android:directBootAware="false"
         android:theme="@android:style/Theme.DeviceDefault.Settings">
@@ -37,6 +62,69 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Privacy guard's question, as a dialog over the app that was just blocked. Its own
+             task, so it never lands in that app's back stack. -->
+        <activity
+            android:name=".PrivacyPromptActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Quick settings tile: Privacy guard on and off. -->
+        <service
+            android:name=".PrivacyTile"
+            android:label="@string/tile_privacy"
+            android:icon="@drawable/ic_privacy"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- The speech recognition notice (SpeechWatch) has no entry here: its receiver is
+             registered at run time, open only to senders holding INTERACT_ACROSS_USERS_FULL. -->
+
+        <!-- Privacy guard's notification buttons and alarms: explicit intents from this app only.
+             New installs are watched by a receiver registered at run time (PrivacyGuard.start):
+             a manifest receiver is never sent PACKAGE_ADDED. -->
+        <receiver android:name=".PrivacyGuardReceiver" android:exported="false" />
+
+        <!-- Home clock widget. TIMEZONE_CHANGED and TIME_SET are exempt from the limits on
+             implicit broadcasts, so they reach this. -->
+        <receiver
+            android:name=".HomeClockWidget"
+            android:label="@string/home_clock_widget_label"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_home_clock_info" />
+        </receiver>
+
+        <!-- Incoming SMS, for the verification codes. Only a sender holding BROADCAST_SMS (the
+             system) reaches it. -->
+        <receiver
+            android:name=".OtpSmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="900">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".OtpCopyReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.madrid.micontrol.OTP_COPY" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".RearNotifications"

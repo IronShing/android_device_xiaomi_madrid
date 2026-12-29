@@ -1,0 +1,1904 @@
+diff --git a/core/java/android/view/SurfaceView.java b/core/java/android/view/SurfaceView.java
+index fe8762c40808a..e5e0c9f4942b0 100644
+--- a/core/java/android/view/SurfaceView.java
++++ b/core/java/android/view/SurfaceView.java
+@@ -1080,6 +1080,20 @@ public class SurfaceView extends View implements ViewRootImpl.SurfaceChangedCall
+     public void setSecure(boolean isSecure) {
+         boolean ignoreSecure = Settings.Global.getInt(getContext().getContentResolver(),
+                 Settings.Global.WINDOW_IGNORE_SECURE, 0) == 1;
++        // NX809J: per-app list (RM Control -> Privacy -> Screenshots). A SurfaceView's SECURE
++        // flag goes straight to SurfaceFlinger, so WindowManager cannot strip it for us.
++        if (isSecure && !ignoreSecure) {
++            final String allow = Settings.Secure.getString(getContext().getContentResolver(),
++                    "rm_screenshot_allow");
++            if (allow != null && !allow.isEmpty()) {
++                for (String p : allow.split(",")) {
++                    if (p.trim().equals(getContext().getPackageName())) {
++                        ignoreSecure = true;
++                        break;
++                    }
++                }
++            }
++        }
+         if (isSecure && !ignoreSecure) {
+             mSurfaceFlags |= SurfaceControl.SECURE;
+         } else {
+diff --git a/data/etc/com.android.launcher3.xml b/data/etc/com.android.launcher3.xml
+index 9594194dd5937..91fc661fddb57 100644
+--- a/data/etc/com.android.launcher3.xml
++++ b/data/etc/com.android.launcher3.xml
+@@ -29,6 +29,9 @@
+         <permission name="android.permission.ACCESS_HIDDEN_PROFILES_FULL"/>
+         <permission name="android.permission.READ_REMOTE_TASKS"/>
+         <permission name="android.permission.REQUEST_TASK_HANDOFF"/>
++        <!-- Circle to Search (nav-handle long press -> ContextualSearchManager) -->
++        <permission name="android.permission.ACCESS_CONTEXTUAL_SEARCH"/>
++        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
+         <!-- Permissions for showing personal context results in cue bar -->
+         <permission name="android.permission.PERSONAL_CONTEXT_PUBLISH_HINTS"/>
+         <permission name="android.permission.PERSONAL_CONTEXT_RECEIVE_INSIGHTS"/>
+diff --git a/data/etc/privapp-permissions-platform.xml b/data/etc/privapp-permissions-platform.xml
+index 593c84d2dc00f..2ebda10751f88 100644
+--- a/data/etc/privapp-permissions-platform.xml
++++ b/data/etc/privapp-permissions-platform.xml
+@@ -54,6 +54,7 @@ applications that come with the platform
+     </privapp-permissions>
+ 
+     <privapp-permissions package="com.android.launcher3">
++        <permission name="android.permission.FORCE_STOP_PACKAGES"/>
+         <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
+         <permission name="android.permission.READ_SYSTEM_GRAMMATICAL_GENDER"/>
+         <permission name="android.permission.READ_REMOTE_TASKS"/>
+diff --git a/packages/SystemUI/multivalentTests/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepositoryImplTest.kt b/packages/SystemUI/multivalentTests/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepositoryImplTest.kt
+index 50c8eaa4ac0ba..925ec5c4beed3 100644
+--- a/packages/SystemUI/multivalentTests/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepositoryImplTest.kt
++++ b/packages/SystemUI/multivalentTests/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepositoryImplTest.kt
+@@ -41,6 +41,7 @@ class CameraNotifyWarmUpRepositoryImplTest : SysuiTestCase() {
+         CameraNotifyWarmUpRepositoryImpl(
+             testScope.testScheduler,
+             testScope.backgroundScope,
++            context,
+             cameraManager,
+             cameraLogger,
+         )
+diff --git a/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml b/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml
+new file mode 100644
+index 0000000000000..0771110615547
+--- /dev/null
++++ b/packages/SystemUI/res/drawable/ic_global_actions_capturelog.xml
+@@ -0,0 +1,13 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- madrid power menu "Capture log": Material Symbols "article", same 960 viewport/tint as the
++     other ic_*_round power-menu glyphs. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M280,680L520,680Q537,680 548.5,668.5Q560,657 560,640Q560,623 548.5,611.5Q537,600 520,600L280,600Q263,600 251.5,611.5Q240,623 240,640Q240,657 251.5,668.5Q263,680 280,680ZM280,520L680,520Q697,520 708.5,508.5Q720,497 720,480Q720,463 708.5,451.5Q697,440 680,440L280,440Q263,440 251.5,451.5Q240,463 240,480Q240,497 251.5,508.5Q263,520 280,520ZM280,360L680,360Q697,360 708.5,348.5Q720,337 720,320Q720,303 708.5,291.5Q697,280 680,280L280,280Q263,280 251.5,291.5Q240,303 240,320Q240,337 251.5,348.5Q263,360 280,360ZM200,840Q167,840 143.5,816.5Q120,793 120,760L120,200Q120,167 143.5,143.5Q167,120 200,120L760,120Q793,120 816.5,143.5Q840,167 840,200L840,760Q840,793 816.5,816.5Q793,840 760,840L200,840ZM200,760L760,760L760,200L200,200L200,760Z"/>
++</vector>
+diff --git a/packages/SystemUI/res/values/config.xml b/packages/SystemUI/res/values/config.xml
+index 0d1116b34a34b..fc75990d5b09e 100644
+--- a/packages/SystemUI/res/values/config.xml
++++ b/packages/SystemUI/res/values/config.xml
+@@ -724,6 +724,9 @@
+          when the double-press power gesture is used. Ignored if empty. -->
+     <string translatable="false" name="config_cameraGesturePackage"></string>
+ 
++    <!-- Whether launching the camera from SystemUI sends a warm-up hint to the camera service. -->
++    <bool name="config_cameraWarmUpOnLaunch">true</bool>
++
+     <!-- Whether a transition of ACTIVITY_TYPE_DREAM to the home app should play a home sound
+          effect -->
+     <bool name="config_playHomeSoundAfterDream">false</bool>
+@@ -1265,4 +1268,7 @@
+     <!-- Packages to be hidden from the FGS manager. -->
+     <string-array name="config_hideFgsManagerPackages" translatable="false">
+     </string-array>
++    <!-- Whether the lock screen's clock presentation is shown on built-in displays other than
++         the default one. False for devices whose second panel has a UI of its own. -->
++    <bool name="config_keyguardOnSecondaryBuiltInDisplays">true</bool>
+ </resources>
+diff --git a/packages/SystemUI/res/values/ids.xml b/packages/SystemUI/res/values/ids.xml
+index f20bc8a91a4d3..4d005ab7d7036 100644
+--- a/packages/SystemUI/res/values/ids.xml
++++ b/packages/SystemUI/res/values/ids.xml
+@@ -326,4 +326,6 @@
+     <item type="id" name="bc_smartspace_view" />
+     <item type="id" name="smartspace_card_pager" />
+     <item type="id" name="smartspace_page_indicator" />
++    <!-- NX809J home clock line on the lock screen (HomeClockSection) -->
++    <item type="id" name="keyguard_home_clock" />
+ </resources>
+diff --git a/packages/SystemUI/res/values/strings.xml b/packages/SystemUI/res/values/strings.xml
+index 580fb38862b23..d16cee0b6b700 100644
+--- a/packages/SystemUI/res/values/strings.xml
++++ b/packages/SystemUI/res/values/strings.xml
+@@ -242,6 +242,8 @@
+ 
+     <!-- Power menu item for taking a screenshot [CHAR LIMIT=20]-->
+     <string name="global_action_screenshot">Screenshot</string>
++    <!-- madrid power menu: save a log snapshot for bug reports (handled by Mi Control) [CHAR LIMIT=15] -->
++    <string name="global_action_capturelog">Capture log</string>
+     <!-- Message shown in power menu when Extend Unlock has been disabled [CHAR_LIMIT=NONE] -->
+     <string name="global_action_smart_lock_disabled">Extend Unlock disabled</string>
+ 
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java b/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
+index 443295e21cfc9..be068217d9790 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardDisplayManager.java
+@@ -170,6 +170,13 @@ public class KeyguardDisplayManager {
+             Log.i(TAG, "Do not show KeyguardPresentation on a private display");
+             return false;
+         }
++        if (mTmpDisplayInfo.type == Display.TYPE_INTERNAL
++                && !mContext.getResources().getBoolean(
++                        com.android.systemui.res.R.bool.config_keyguardOnSecondaryBuiltInDisplays)) {
++            // A second built-in panel (a rear cover screen) that has its own UI.
++            Log.i(TAG, "Do not show KeyguardPresentation on a secondary built-in display");
++            return false;
++        }
+         if ((mTmpDisplayInfo.flags & Display.FLAG_ALWAYS_UNLOCKED) != 0) {
+             Log.i(TAG, "Do not show KeyguardPresentation on an unlocked display");
+             return false;
+diff --git a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
+index c612eebd3dc38..1a73d99ddf4f7 100644
+--- a/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
++++ b/packages/SystemUI/src/com/android/systemui/axdynamicbar/ui/compose/PillIslandContent.kt
+@@ -1146,7 +1146,10 @@ internal fun PillEventText(
+         is IslandEvent.RingerMode -> MarqueeLabel(event.label, overrideColor ?: eventStyleFor(event).accent, modifier)
+         is IslandEvent.Vpn -> MarqueeLabel(stringResource(R.string.ax_dynamic_bar_vpn_active), overrideColor ?: toneFor(event).tint, modifier)
+         is IslandEvent.Clipboard ->
+-            MarqueeLabel(event.preview.ifEmpty { stringResource(R.string.ax_dynamic_bar_copied) }, overrideColor ?: toneFor(event).tint, modifier)
++            // No marquee here: a status-bar chip for an image copy (screenshot auto-copy) was seen
++            // stuck in MarqueeModifierNode.measure (NX809J XDA #248/#277 ANR traces), so the
++            // clipboard text is a plain single-line label; long previews ellipsise.
++            StaticLabel(event.preview.ifEmpty { stringResource(R.string.ax_dynamic_bar_copied) }, overrideColor ?: toneFor(event).tint, modifier)
+         is IslandEvent.Call -> {
+             if (event.callStartTimeMs > 0L) {
+                 CallTimerText(event, modifier, overrideColor)
+@@ -1237,6 +1240,18 @@ private fun aospShortDeltaText(deltaMs: Long): String {
+     }
+ }
+ 
++@Composable
++private fun StaticLabel(text: String, color: Color, modifier: Modifier = Modifier) {
++    Text(
++        text,
++        color = color,
++        style = PillPrimary,
++        maxLines = 1,
++        overflow = TextOverflow.Ellipsis,
++        modifier = modifier,
++    )
++}
++
+ @Composable
+ private fun MarqueeLabel(text: String, color: Color, modifier: Modifier = Modifier) {
+     Text(
+diff --git a/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt b/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
+index 11375862142c8..929a469e54824 100644
+--- a/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
++++ b/packages/SystemUI/src/com/android/systemui/camera/CameraIntents.kt
+@@ -56,10 +56,36 @@ class CameraIntents {
+         @JvmStatic
+         fun getSecureCameraIntent(context: Context, userId: Int): Intent {
+             val intent = Intent(DEFAULT_SECURE_CAMERA_INTENT_ACTION)
+-            getOverrideCameraPackage(context, userId)?.let { intent.setPackage(it) }
++            getOverrideCameraPackage(context, userId)?.let {
++                intent.setPackage(it)
++                pinSingleActivity(context, intent, userId)
++            }
+             return intent.addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+         }
+ 
++        /**
++         * madrid: a camera package may declare more than one activity for the secure camera
++         * action (the Xiaomi camera has a normal and a voice-assistant one). The intent would
++         * then open the chooser, which cannot show over the lock screen. Pick one activity:
++         * the first whose filter is not a voice-assistant filter.
++         */
++        private fun pinSingleActivity(context: Context, intent: Intent, userId: Int) {
++            try {
++                val matches = context.packageManager.queryIntentActivitiesAsUser(
++                    intent,
++                    PackageManager.MATCH_DEFAULT_ONLY or PackageManager.GET_RESOLVED_FILTER,
++                    userId
++                )
++                if (matches.size < 2) return
++                val pick = matches.firstOrNull {
++                    it.filter?.hasCategory(Intent.CATEGORY_VOICE) != true
++                } ?: matches[0]
++                intent.setClassName(pick.activityInfo.packageName, pick.activityInfo.name)
++            } catch (e: Exception) {
++                Log.w(TAG, "Could not pin a secure camera activity", e)
++            }
++        }
++
+         @JvmStatic
+         fun isSecureCameraIntent(intent: Intent?): Boolean {
+             return intent?.getAction()?.equals(DEFAULT_SECURE_CAMERA_INTENT_ACTION) ?: false
+diff --git a/packages/SystemUI/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepository.kt b/packages/SystemUI/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepository.kt
+index 680f2de5e8a55..843d4961fb60a 100644
+--- a/packages/SystemUI/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepository.kt
++++ b/packages/SystemUI/src/com/android/systemui/camera/data/repository/CameraNotifyWarmUpRepository.kt
+@@ -16,12 +16,14 @@
+ 
+ package com.android.systemui.camera.data.repository
+ 
++import android.content.Context
+ import android.hardware.camera2.CameraAccessException
+ import android.hardware.camera2.CameraManager
+ import com.android.systemui.dagger.SysUISingleton
+ import com.android.systemui.dagger.qualifiers.Application
+ import com.android.systemui.dagger.qualifiers.Background
+ import com.android.systemui.log.CameraLogger
++import com.android.systemui.res.R
+ import javax.inject.Inject
+ import kotlin.coroutines.CoroutineContext
+ import kotlinx.coroutines.CoroutineScope
+@@ -38,12 +40,17 @@ class CameraNotifyWarmUpRepositoryImpl
+ constructor(
+     @Background private val bgCoroutineContext: CoroutineContext,
+     @Application private val scope: CoroutineScope,
++    @Application private val context: Context,
+     private val cameraManager: CameraManager,
+     private val logger: CameraLogger,
+ ) : CameraNotifyWarmUpRepository {
+     private val CAMERA_ID_BACK = "0"
+ 
+     override fun notifyCameraWarmUp() {
++        // madrid: the vendor HAL answers the hint by opening sensors for one logical camera and
++        // holding them for 1 s; a camera app that opens another logical camera in that time is
++        // refused (too many users) and the torch stays unavailable. Devices can turn it off.
++        if (!context.resources.getBoolean(R.bool.config_cameraWarmUpOnLaunch)) return
+         scope.launch(bgCoroutineContext) {
+             try {
+                 cameraManager.warmUp(CAMERA_ID_BACK)
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+index 183899c135950..2365b78706449 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/GlobalActionsDialogLite.java
+@@ -615,11 +615,26 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+         }
+     }
+ 
++    /**
++     * madrid: "Capture log" is not one of the LineageOS power menu keys, so a stored user
++     * selection never contains it. Mi Control's own switch decides whether it is shown
++     * (CaptureLogAction.isAvailable); offer it whatever the stored list says.
++     */
++    private static String[] withCaptureLog(String[] actions) {
++        final String key = GlobalActionType.CAPTURELOG.getConfigKey();
++        for (String action : actions) {
++            if (key.equals(action)) return actions;
++        }
++        String[] out = java.util.Arrays.copyOf(actions, actions.length + 1);
++        out[actions.length] = key;
++        return out;
++    }
++
+     private String[] loadPowerMenuActions() {
+         try {
+             String[] actions = mLineageGlobalActions.getUserActionsArray();
+             if (actions != null) {
+-                return actions;
++                return withCaptureLog(actions);
+             }
+         } catch (RuntimeException e) {
+             Log.w(TAG, "Unable to load Lineage power menu actions", e);
+@@ -630,7 +645,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+         for (int i = 0; i < defaultActions.size(); i++) {
+             actions[i] = defaultActions.get(i).getConfigKey();
+         }
+-        return actions;
++        return withCaptureLog(actions);
+     }
+ 
+     /**
+@@ -943,6 +958,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+                         addIfShouldShowAction(tempActions, new LogoutAction());
+                     }
+                     break;
++                case CAPTURELOG:
++                    // Only when Mi Control, which does the work, is installed and its switch is on.
++                    if (CaptureLogAction.isAvailable(mContext)) {
++                        addIfShouldShowAction(tempActions, new CaptureLogAction());
++                    }
++                    break;
+                 case SYSTEM_UPDATE:
+                     addIfShouldShowAction(tempActions, new SystemUpdateAction());
+                     break;
+@@ -1478,6 +1499,58 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
+ 
+     }
+ 
++    /**
++     * madrid "Capture log": hand off to Mi Control, which saves every log buffer to a file
++     * and posts a notification. SystemUI only sends the explicit, STATUS_BAR_SERVICE-protected
++     * broadcast after the dialog has gone away. Not offered while the device is locked.
++     */
++    class CaptureLogAction extends SinglePressAction {
++        static final String RMC_PACKAGE = "com.madrid.micontrol";
++        static final String ACTION_CAPTURE_LOG = "com.madrid.micontrol.action.CAPTURE_LOG";
++
++        static Intent intent() {
++            return new Intent(ACTION_CAPTURE_LOG).setPackage(RMC_PACKAGE)
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        }
++
++        /** Secure setting owned by Mi Control (its Logs switch); default on. */
++        static final String SETTING_ENABLED = "mi_powermenu_log";
++
++        static boolean isAvailable(Context context) {
++            if (Settings.Secure.getInt(context.getContentResolver(), SETTING_ENABLED, 1) == 0) {
++                return false;
++            }
++            try {
++                return context.getPackageManager().getApplicationInfo(RMC_PACKAGE, 0).enabled;
++            } catch (PackageManager.NameNotFoundException e) {
++                return false;
++            }
++        }
++
++        CaptureLogAction() {
++            super(com.android.systemui.res.R.drawable.ic_global_actions_capturelog,
++                    com.android.systemui.res.R.string.global_action_capturelog);
++        }
++
++        @Override
++        public void onPress() {
++            mHandler.postDelayed(() -> {
++                Log.i(TAG, "CaptureLogAction: requesting log capture");
++                mContext.sendBroadcast(intent());
++            }, mDialogPressDelay);
++        }
++
++        @Override
++        public boolean showDuringKeyguard() {
++            return false;
++        }
++
++        @Override
++        public boolean showBeforeProvisioning() {
++            return false;
++        }
++    }
++
+     @VisibleForTesting
+     class BugReportAction extends SinglePressAction implements LongPressAction {
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt b/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
+index 38aebd4709cf8..62e33079ce04c 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/data/repository/impl/GlobalActionsRepositoryImpl.kt
+@@ -63,10 +63,11 @@ constructor(@param:Application private val context: Context) : GlobalActionsRepo
+             GlobalActionType.SCREENSHOT,
+             GlobalActionType.LOGOUT,
+             GlobalActionType.SYSTEM_UPDATE,
++            GlobalActionType.CAPTURELOG,
+         )
+ 
+     /** Actions not available when device is locked. */
+-    override val lockedDeviceStateBlockList: List<GlobalActionType> = listOf(GlobalActionType.LOCK)
++    override val lockedDeviceStateBlockList: List<GlobalActionType> = listOf(GlobalActionType.LOCK, GlobalActionType.CAPTURELOG)
+ 
+     companion object {
+         private const val TAG = "GlobalActionsRepositoryImpl"
+diff --git a/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt b/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
+index b8609cb11ab9f..713025af61744 100644
+--- a/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
++++ b/packages/SystemUI/src/com/android/systemui/globalactions/shared/model/GlobalActionType.kt
+@@ -35,7 +35,9 @@ enum class GlobalActionType(val configKey: String) {
+     SYSTEM_UPDATE("system_update"),
+     STANDBY("standby"),
+     DEVICECONTROLS("devicecontrols"),
+-    ONTHEGO("onthego");
++    ONTHEGO("onthego"),
++    // madrid: log snapshot handed to Mi Control (CaptureLogAction).
++    CAPTURELOG("capturelog");
+ 
+     companion object {
+         private val KEY_MAP = entries.associateBy { it.configKey }
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprint.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprint.kt
+index 25f89f239eec9..dd9c2407ee1a1 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprint.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/DefaultKeyguardBlueprint.kt
+@@ -41,6 +41,7 @@ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWidgetViewS
+ import com.android.systemui.keyguard.ui.view.layout.sections.InfoWidgetsSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardClockStyleSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.AODStyleSection
++import com.android.systemui.keyguard.ui.view.layout.sections.HomeClockSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWeatherViewSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.SmartspaceSection
+ import java.util.Optional
+@@ -76,6 +77,7 @@ constructor(
+     clockSection: ClockSection,
+     smartspaceSection: SmartspaceSection,
+     keyguardWeatherViewSection: KeyguardWeatherViewSection,
++    homeClockSection: HomeClockSection,
+     keyguardSliceViewSection: KeyguardSliceViewSection,
+     keyguardWidgetViewSection: KeyguardWidgetViewSection,
+     infoWidgetsSection: InfoWidgetsSection,
+@@ -103,6 +105,7 @@ constructor(
+             smartspaceSection,
+             aodBurnInSection,
+             keyguardWeatherViewSection,
++            homeClockSection, // NX809J: after weather, re-anchors it below the home line
+             keyguardSliceViewSection,
+             keyguardWidgetViewSection,
+             infoWidgetsSection,
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/SplitShadeKeyguardBlueprint.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/SplitShadeKeyguardBlueprint.kt
+index 296584c1010ef..469a0944e7983 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/SplitShadeKeyguardBlueprint.kt
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/blueprints/SplitShadeKeyguardBlueprint.kt
+@@ -37,6 +37,7 @@ import com.android.systemui.keyguard.ui.view.layout.sections.InfoWidgetsSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardClockStyleSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.AODStyleSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardSliceViewSection
++import com.android.systemui.keyguard.ui.view.layout.sections.HomeClockSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.KeyguardWeatherViewSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.SmartspaceSection
+ import com.android.systemui.keyguard.ui.view.layout.sections.SplitShadeGuidelines
+@@ -81,6 +82,7 @@ constructor(
+     aodStyleSection: AODStyleSection,
+     mediaSection: SplitShadeMediaSection,
+     keyguardWeatherViewSection: KeyguardWeatherViewSection,
++    homeClockSection: HomeClockSection,
+     axDynamicBarKeyguardChipSection: AxDynamicBarKeyguardChipSection,
+ ) : KeyguardBlueprint {
+     override val id: String = ID
+@@ -105,6 +107,7 @@ constructor(
+             aodBurnInSection,
+             clockSection,
+             keyguardWeatherViewSection,
++            homeClockSection, // NX809J: after weather, re-anchors it below the home line
+             keyguardSliceViewSection,
+             infoWidgetsSection,
+             keyguardClockStyleSection,
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/HomeClockSection.kt b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/HomeClockSection.kt
+new file mode 100644
+index 0000000000000..865b537edee6a
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/ui/view/layout/sections/HomeClockSection.kt
+@@ -0,0 +1,172 @@
++/*
++ * Copyright (C) 2026 The NX809J Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package com.android.systemui.keyguard.ui.view.layout.sections
++
++import android.content.BroadcastReceiver
++import android.content.Context
++import android.content.Intent
++import android.content.IntentFilter
++import android.database.ContentObserver
++import android.os.Handler
++import android.os.Looper
++import android.os.UserHandle
++import android.provider.Settings
++import android.util.TypedValue
++import android.view.View
++import android.widget.TextClock
++import androidx.constraintlayout.widget.ConstraintLayout
++import androidx.constraintlayout.widget.ConstraintSet
++import com.android.systemui.customization.clocks.R as custR
++import com.android.systemui.keyguard.shared.model.KeyguardSection
++import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
++import com.android.systemui.res.R
++import com.android.systemui.shared.R as sharedR
++import com.android.systemui.statusbar.policy.HomeClock
++import javax.inject.Inject
++
++/**
++ * NX809J home clock on the lock screen: one line "⌂ Kuwait 10:32 AM" under the clock/date while
++ * the phone's time zone differs from home. Sits where the weather line would, and pushes the
++ * weather down. Settings: [HomeClock.KEY_TZ], [HomeClock.KEY_LOCK_SCREEN] (default on).
++ */
++class HomeClockSection @Inject constructor(
++    private val context: Context,
++) : KeyguardSection() {
++
++    private var view: HomeClockLineView? = null
++
++    override fun addViews(constraintLayout: ConstraintLayout) {
++        if (constraintLayout.findViewById<View?>(R.id.keyguard_home_clock) != null) return
++        view = HomeClockLineView(context).apply {
++            id = R.id.keyguard_home_clock
++            layoutParams = ConstraintLayout.LayoutParams(
++                ConstraintLayout.LayoutParams.WRAP_CONTENT,
++                ConstraintLayout.LayoutParams.WRAP_CONTENT
++            )
++        }
++        constraintLayout.addView(view)
++    }
++
++    override fun bindData(constraintLayout: ConstraintLayout) {
++        view?.refresh()
++    }
++
++    override fun applyConstraints(constraintSet: ConstraintSet) {
++        if (constraintSet.getConstraint(R.id.keyguard_home_clock) == null) return
++        val startMargin = context.resources.getDimensionPixelSize(custR.dimen.clock_padding_start) +
++            context.resources.getDimensionPixelSize(custR.dimen.status_view_margin_horizontal)
++        val isCustomClockEnabled = Settings.Secure.getIntForUser(
++            context.contentResolver,
++            Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
++            0,
++            UserHandle.USER_CURRENT
++        ) != 0
++        val id = R.id.keyguard_home_clock
++        constraintSet.apply {
++            connect(id, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, startMargin)
++            // Under the date: with smartspace off the date is keyguard_slice_view, which hangs off
++            // the small clock's bottom (the weather line's fallback anchor would overlap it).
++            if (isCustomClockEnabled && getConstraint(R.id.clock_ls) != null) {
++                connect(id, ConstraintSet.TOP, R.id.clock_ls, ConstraintSet.BOTTOM, 8)
++            } else if (getConstraint(R.id.keyguard_slice_view) != null) {
++                connect(id, ConstraintSet.TOP, R.id.keyguard_slice_view, ConstraintSet.BOTTOM, 8)
++            } else if (getConstraint(sharedR.id.bc_smartspace_view) != null) {
++                connect(id, ConstraintSet.TOP, sharedR.id.bc_smartspace_view, ConstraintSet.BOTTOM, 8)
++            } else {
++                connect(id, ConstraintSet.TOP, ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.BOTTOM, 8)
++            }
++            constrainHeight(id, ConstraintSet.WRAP_CONTENT)
++            constrainWidth(id, ConstraintSet.WRAP_CONTENT)
++            // The set would otherwise re-apply whatever visibility it was cloned with.
++            setVisibility(id, if (HomeClockLineView.shouldShow(context)) View.VISIBLE else View.GONE)
++
++            // Weather goes under the home line (a GONE home line collapses to nothing).
++            if (getConstraint(R.id.keyguard_weather) != null) {
++                connect(R.id.keyguard_weather, ConstraintSet.TOP, id, ConstraintSet.BOTTOM, 8)
++            }
++        }
++    }
++
++    override fun removeViews(constraintLayout: ConstraintLayout) {
++        view?.let { constraintLayout.removeView(it) }
++        view = null
++    }
++}
++
++/** Self-updating home clock line; TextClock does the minute ticks. */
++class HomeClockLineView(context: Context) : TextClock(context) {
++
++    private val handler = Handler(Looper.getMainLooper())
++    private val observer = object : ContentObserver(handler) {
++        override fun onChange(selfChange: Boolean) = refresh()
++    }
++    private val tzReceiver = object : BroadcastReceiver() {
++        override fun onReceive(c: Context, i: Intent) = refresh()
++    }
++
++    init {
++        setTextColor(context.getColor(android.R.color.white))
++        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
++        typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
++        visibility = GONE
++    }
++
++    override fun onAttachedToWindow() {
++        super.onAttachedToWindow()
++        val cr = context.contentResolver
++        for (key in arrayOf(HomeClock.KEY_TZ, HomeClock.KEY_LOCK_SCREEN)) {
++            cr.registerContentObserver(Settings.Secure.getUriFor(key), false, observer,
++                UserHandle.USER_ALL)
++        }
++        context.registerReceiver(tzReceiver, IntentFilter().apply {
++            addAction(Intent.ACTION_TIMEZONE_CHANGED)
++            addAction(Intent.ACTION_TIME_CHANGED)
++        }, Context.RECEIVER_NOT_EXPORTED)
++        refresh()
++    }
++
++    override fun onDetachedFromWindow() {
++        context.contentResolver.unregisterContentObserver(observer)
++        context.unregisterReceiver(tzReceiver)
++        super.onDetachedFromWindow()
++    }
++
++    fun refresh() {
++        val home = homeZone(context)
++        if (home == null || !shouldShow(context)) {
++            visibility = GONE
++            return
++        }
++        // Quote the city as literal text for the TextClock pattern ('' escapes a quote).
++        val label = "'" + HomeClock.HOUSE + " " + HomeClock.cityName(home).replace("'", "''") + "'"
++        timeZone = home.id
++        format12Hour = "$label h:mm a"
++        format24Hour = "$label HH:mm"
++        visibility = VISIBLE
++    }
++
++    companion object {
++        fun homeZone(context: Context) = HomeClock.homeZone(
++            Settings.Secure.getStringForUser(context.contentResolver, HomeClock.KEY_TZ,
++                UserHandle.USER_CURRENT))
++
++        fun shouldShow(context: Context): Boolean {
++            val on = Settings.Secure.getIntForUser(context.contentResolver,
++                HomeClock.KEY_LOCK_SCREEN, 1, UserHandle.USER_CURRENT) != 0
++            return on && HomeClock.isAway(homeZone(context), System.currentTimeMillis())
++        }
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ActionExecutor.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ActionExecutor.kt
+index 445955935c0e1..4f71b14ec2b25 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ActionExecutor.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ActionExecutor.kt
+@@ -96,12 +96,13 @@ constructor(
+ 
+     // TODO(b/458072887): Fix the image data being pasteable as text when right-clicking.
+     // Copying the screenshot to clipboard avoids the Clipboard overlay UI.
+-    fun copyScreenshotToClipboard(uri: Uri) {
++    /** dismiss=false is the automatic copy on capture: the clip is set, the preview stays. */
++    fun copyScreenshotToClipboard(uri: Uri, dismiss: Boolean = true) {
+         val clipData = ClipData.newUri(context.contentResolver, "Screenshot", uri)
+         clipData.description.extras =
+             PersistableBundle().apply { putBoolean(EXTRA_SUPPRESS_OVERLAY, true) }
+         clipboardManager.forUser(currentUserHandle).setPrimaryClip(clipData)
+-        viewProxy.requestDismissal(null)
++        if (dismiss) viewProxy.requestDismissal(null)
+     }
+ 
+     /**
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotActionsProvider.kt b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotActionsProvider.kt
+index 6a629ec7bb7f7..16dccc1c82678 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotActionsProvider.kt
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ScreenshotActionsProvider.kt
+@@ -291,6 +291,15 @@ constructor(
+             debugLog(LogConfig.DEBUG_ACTIONS) { "Replacing completed screenshot result" }
+         }
+         this.result = result
++        // Every screenshot lands on the clipboard as well (Settings.Secure rm_screenshot_autocopy,
++        // Mi Control > Privacy > Screenshots), so it can be pasted straight away.
++        if (Settings.Secure.getInt(context.contentResolver, "rm_screenshot_autocopy", 1) != 0) {
++            try {
++                actionExecutor.copyScreenshotToClipboard(result.uri, dismiss = false)
++            } catch (e: Exception) {
++                Log.w(TAG, "auto-copy failed", e)
++            }
++        }
+         pendingAction?.also { applicationScope.launch { it.invoke(result) } }
+         pendingAction = null
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
+index 17b486fa5abe1..62814f77b2dce 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/Clock.java
+@@ -100,6 +100,9 @@ public class Clock extends TextView implements
+             "system:" + Settings.System.STATUS_BAR_CLOCK_PERIOD_SEPARATOR;
+     public static final String STATUS_BAR_CLOCK_BOLD =
+             "system:" + Settings.System.STATUS_BAR_CLOCK_BOLD;
++    // Plain keys are Settings.Secure in TunerService (it has no "secure:" prefix).
++    private static final String HOME_CLOCK_TZ = HomeClock.KEY_TZ;
++    private static final String HOME_CLOCK_STATUS_BAR = HomeClock.KEY_STATUS_BAR;
+ 
+     private final UserTracker mUserTracker;
+     private int mCurrentUserId;
+@@ -139,6 +142,10 @@ public class Clock extends TextView implements
+     private boolean mBoldStatusBarClock;
+ 
+     private boolean mIsStatusBar;
++    // NX809J home clock: second, smaller line "⌂ 10:32" while travelling. See HomeClock.
++    private String mHomeTzId;
++    private boolean mHomeClockEnabled = true;
++    private boolean mTwoLines;
+     private boolean useStaticColor = false;
+     private int lastDynamicColor = -1;
+ 
+@@ -248,7 +255,9 @@ public class Clock extends TextView implements
+                     STATUS_BAR_CLOCK_DATE_POSITION,
+                     STATUS_BAR_CLOCK_DATE_FORMAT,
+                     STATUS_BAR_CLOCK_PERIOD_SEPARATOR,
+-                    STATUS_BAR_CLOCK_BOLD);
++                    STATUS_BAR_CLOCK_BOLD,
++                    HOME_CLOCK_TZ,
++                    HOME_CLOCK_STATUS_BAR);
+             mUserTracker.addCallback(mUserChangedCallback, mContext.getMainExecutor());
+             mCurrentUserId = mUserTracker.getUserId();
+         }
+@@ -327,6 +336,7 @@ public class Clock extends TextView implements
+         // Setting text actually triggers a layout pass (because the text view is set to
+         // wrap_content width and TextView always relayouts for this). Avoid needless
+         // relayout if the text didn't actually change.
++        setTwoLines(TextUtils.indexOf(smallTime, '\n') >= 0);
+         if (forceTextUpdate || !TextUtils.equals(smallTime, getText())) {
+             setText(smallTime);
+         }
+@@ -373,6 +383,12 @@ public class Clock extends TextView implements
+                         TunerService.parseIntegerSwitch(newValue, false);
+                 applyBoldClockStyle();
+                 break;
++            case HOME_CLOCK_TZ:
++                mHomeTzId = newValue;
++                break;
++            case HOME_CLOCK_STATUS_BAR:
++                mHomeClockEnabled = TunerService.parseIntegerSwitch(newValue, true);
++                break;
+             default:
+                 break;
+         }
+@@ -646,9 +662,40 @@ public class Clock extends TextView implements
+             }
+         }
+ 
++        appendHomeTime(formatted, is24);
+         return formatted;
+     }
+ 
++    /** Appends "\n⌂ 10:32" (home zone, 60% size) while the current zone differs from home. */
++    private void appendHomeTime(SpannableStringBuilder formatted, boolean is24) {
++        if (!mIsStatusBar || !mHomeClockEnabled) return;
++        final TimeZone home = HomeClock.homeZone(mHomeTzId);
++        final long now = mCalendar.getTimeInMillis();
++        if (!HomeClock.isAway(home, now)) return;
++        final SimpleDateFormat homeFormat = new SimpleDateFormat(is24 ? "HH:mm" : "h:mm");
++        homeFormat.setTimeZone(home);
++        final int start = formatted.length();
++        formatted.append('\n').append(HomeClock.HOUSE).append(' ')
++                .append(applyPeriodToFormattedTimeIfNeeded(homeFormat.format(new Date(now))));
++        formatted.setSpan(new RelativeSizeSpan(0.6f), start, formatted.length(),
++                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
++    }
++
++    /** The clock is singleLine in XML (a newline would render as a space), so switch it here. */
++    private void setTwoLines(boolean twoLines) {
++        if (twoLines == mTwoLines) return;
++        mTwoLines = twoLines;
++        setSingleLine(!twoLines);
++        if (twoLines) {
++            setMaxLines(2);
++            setIncludeFontPadding(false);
++            setLineSpacing(0f, 0.85f);
++        } else {
++            setIncludeFontPadding(true);
++            setLineSpacing(0f, 1f);
++        }
++    }
++
+     private String applyPeriodToFormattedTimeIfNeeded(String time) {
+         if (!mPeriodHourMinuteSeparator) {
+             return time;
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/policy/HomeClock.java b/packages/SystemUI/src/com/android/systemui/statusbar/policy/HomeClock.java
+new file mode 100644
+index 0000000000000..9a682992d1300
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/policy/HomeClock.java
+@@ -0,0 +1,59 @@
++/*
++ * Copyright (C) 2026 The NX809J Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.statusbar.policy;
++
++import android.text.TextUtils;
++
++import java.util.TimeZone;
++
++/**
++ * NX809J home clock: while travelling, the status bar and the lock screen can show the time in
++ * a "home" time zone next to the local time. Settings (Secure, written by RedMagic Control):
++ * {@link #KEY_TZ} the home zone id (empty = feature off), {@link #KEY_STATUS_BAR} and
++ * {@link #KEY_LOCK_SCREEN} the two toggles (default on). Nothing is shown while the current
++ * zone has the same UTC offset as home, i.e. when not travelling.
++ */
++public final class HomeClock {
++    public static final String KEY_TZ = "rm_home_clock_tz";
++    public static final String KEY_STATUS_BAR = "rm_home_clock_sb";
++    public static final String KEY_LOCK_SCREEN = "rm_home_clock_ls";
++
++    /** U+2302 HOUSE. */
++    public static final String HOUSE = "⌂";
++
++    private HomeClock() {}
++
++    /** The configured home zone, or null when unset or not a known zone id. */
++    public static TimeZone homeZone(String id) {
++        if (TextUtils.isEmpty(id)) return null;
++        TimeZone tz = TimeZone.getTimeZone(id);
++        // getTimeZone() falls back to GMT for unknown ids.
++        return id.equals(tz.getID()) ? tz : null;
++    }
++
++    /** True when home and the current default zone differ in UTC offset right now. */
++    public static boolean isAway(TimeZone home, long now) {
++        return home != null && home.getOffset(now) != TimeZone.getDefault().getOffset(now);
++    }
++
++    /** "Asia/Kuwait" -> "Kuwait", "America/New_York" -> "New York". */
++    public static String cityName(TimeZone home) {
++        String id = home.getID();
++        int slash = id.lastIndexOf('/');
++        return (slash >= 0 ? id.substring(slash + 1) : id).replace('_', ' ');
++    }
++}
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index b383f9df083e1..1158aa84f4370 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -1074,6 +1074,35 @@ public final class BatteryService extends SystemService {
+         }
+     }
+ 
++    /** Whether LineageOS Charging Control is in limit mode and the level has reached the limit. */
++    private boolean isHeldAtChargeLimit(int level) {
++        try {
++            final android.content.ContentResolver cr = mContext.getContentResolver();
++            if (lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_ENABLED, 0) == 0
++                    || lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_MODE, 0)
++                    != lineageos.health.HealthInterface.MODE_LIMIT) {
++                return false;
++            }
++            // The setting is absent until the owner moves the slider: Charging Control then uses
++            // its configured default, so the same default has to be used here.
++            int defaultLimit = 100;
++            final int id = mContext.getResources().getIdentifier(
++                    "config_defaultChargingControlLimit", "integer", "lineageos.platform");
++            if (id != 0) {
++                defaultLimit = mContext.getResources().getInteger(id);
++            }
++            final int limit = lineageos.providers.LineageSettings.System.getInt(cr,
++                    lineageos.providers.LineageSettings.System.CHARGING_CONTROL_LIMIT,
++                    defaultLimit);
++            return limit > 0 && limit < 100 && level >= limit;
++        } catch (RuntimeException e) {
++            // Settings provider not up yet (early boot): no opinion.
++            return false;
++        }
++    }
++
+     private void sendBatteryChangedIntentLocked(boolean forceUpdate) {
+         //  Pack up the values and broadcast them to everyone
+         final Intent intent = new Intent(Intent.ACTION_BATTERY_CHANGED);
+@@ -1103,7 +1132,30 @@ public final class BatteryService extends SystemService {
+                 mHealthInfo.maxChargingVoltageMicrovolts);
+         intent.putExtra(BatteryManager.EXTRA_CHARGE_COUNTER, mHealthInfo.batteryChargeCounterUah);
+         intent.putExtra(BatteryManager.EXTRA_CYCLE_COUNT, mHealthInfo.batteryCycleCount);
+-        intent.putExtra(BatteryManager.EXTRA_CHARGING_STATUS, mHealthInfo.chargingState);
++        // madrid (from the NX809J port): surface the charge-limit ("battery defender") state to SystemUI so the
++        // status-bar battery icon reflects it. The LineageOS Charging Control HAL holds the
++        // limit by disabling charging at the sysfs node, which makes the gauge report
++        // DISCHARGING while a charger is still connected (this charger drains the load rather
++        // than reporting NOT_CHARGING, and the vendor health HAL leaves chargingState INVALID).
++        // When we're plugged in yet discharging, report CHARGING_POLICY_ADAPTIVE_LONGLIFE so
++        // BatteryControllerImpl.isBatteryDefenderMode() trips and the defend icon shows.
++        int chargingStatus = mHealthInfo.chargingState;
++        final boolean chargerOnline = mHealthInfo.chargerAcOnline || mHealthInfo.chargerUsbOnline
++                || mHealthInfo.chargerWirelessOnline || mHealthInfo.chargerDockOnline;
++        if (chargerOnline
++                && mHealthInfo.batteryStatus == BatteryManager.BATTERY_STATUS_DISCHARGING) {
++            chargingStatus = BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE;
++        }
++        // madrid: here the kernel holds the limit (smart_charge soc_limit) and feeds the phone
++        // from the charger, so the gauge keeps saying CHARGING with no current flowing and the
++        // test above never trips. Go by the Charging Control setting instead: plugged in, limit
++        // mode on, and the level at or above the limit. Below the limit the phone really does
++        // charge, and the normal icon shows.
++        if (chargerOnline && chargingStatus != BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE
++                && isHeldAtChargeLimit(mHealthInfo.batteryLevel)) {
++            chargingStatus = BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE;
++        }
++        intent.putExtra(BatteryManager.EXTRA_CHARGING_STATUS, chargingStatus);
+         intent.putExtra(BatteryManager.EXTRA_CAPACITY_LEVEL, mHealthInfo.batteryCapacityLevel);
+         intent.putExtra(BatteryManager.EXTRA_MAXIMUM_CAPACITY, mHealthInfo.batteryFullChargeUah);
+         intent.putExtra(
+diff --git a/services/core/java/com/android/server/appop/AppOpsCheckingServiceInterface.java b/services/core/java/com/android/server/appop/AppOpsCheckingServiceInterface.java
+index 30c4a54e37049..9cf44a189fe97 100644
+--- a/services/core/java/com/android/server/appop/AppOpsCheckingServiceInterface.java
++++ b/services/core/java/com/android/server/appop/AppOpsCheckingServiceInterface.java
+@@ -92,6 +92,14 @@ public interface AppOpsCheckingServiceInterface {
+      */
+     int getUidMode(int uid, String persistentDeviceId, int op);
+ 
++    /**
++     * NX809J privacy guard: whether {@link #getUidMode} reports {@code MODE_IGNORED} for this
++     * uid/op only because of a privacy-guard rule (the permission itself is still granted).
++     */
++    default boolean isPrivacyGuarded(int uid, int op) {
++        return false;
++    }
++
+     /**
+      * Set the app-op mode for a particular uid and op.
+      * The mode is not set if the mode is the same as the default mode for the op.
+diff --git a/services/core/java/com/android/server/appop/AppOpsService.java b/services/core/java/com/android/server/appop/AppOpsService.java
+index a771493221e93..dcf4a7147b428 100644
+--- a/services/core/java/com/android/server/appop/AppOpsService.java
++++ b/services/core/java/com/android/server/appop/AppOpsService.java
+@@ -153,6 +153,7 @@ import android.util.Slog;
+ import android.util.SparseArray;
+ import android.util.SparseBooleanArray;
+ import android.util.SparseIntArray;
++import android.util.LongSparseLongArray;
+ import android.util.SparseLongArray;
+ import android.util.TimeUtils;
+ import android.util.Xml;
+@@ -3059,13 +3060,49 @@ public class AppOpsService extends IAppOpsService.Stub {
+             }
+         }
+ 
++        final int mode;
+         if (Flags.appopModeCachingEnabled()) {
+-            return getAppOpMode(code, uid, resolvedPackageName, attributionTag, virtualDeviceId,
++            mode = getAppOpMode(code, uid, resolvedPackageName, attributionTag, virtualDeviceId,
+                     raw, true);
+         } else {
+-            return checkOperationUnchecked(code, uid, resolvedPackageName, attributionTag,
++            mode = checkOperationUnchecked(code, uid, resolvedPackageName, attributionTag,
+                     virtualDeviceId, raw);
+         }
++        // NX809J privacy guard: an app probing its OWN op with checkOp must not learn that it is
++        // guarded (WeChat's scanner checks CAMERA first and shows a "no permission" page without
++        // ever opening the camera, so neither the block nor the "tried to use" alert is seen).
++        // Answer as if the granted permission were honoured; real use still goes through
++        // noteOp/startOp from cameraserver/audioserver/location, which keep returning IGNORED.
++        if (mode == AppOpsManager.MODE_IGNORED
++                && mAppOpsCheckingService.isPrivacyGuarded(uid, AppOpsManager.opToSwitch(code))) {
++            if (Binder.getCallingUid() == uid) {
++                return MODE_ALLOWED;
++            }
++            // A provider checking on the app's behalf (MediaProvider only notes the FIRST access
++            // per uid and plain-checks every later one) would otherwise block silently, so the
++            // guard app never gets to ask. Report the check to the noted watchers instead.
++            reportGuardedCheck(code, uid, resolvedPackageName, attributionTag, virtualDeviceId);
++        }
++        return mode;
++    }
++
++    /** Guarded checkOps seen from proxies, keyed uid<<8|op -> last report uptime. */
++    @GuardedBy("this")
++    private final LongSparseLongArray mGuardedCheckReported = new LongSparseLongArray();
++    private static final long GUARDED_CHECK_REPORT_GAP_MS = 2000;
++
++    private void reportGuardedCheck(int code, int uid, String packageName,
++            @Nullable String attributionTag, int virtualDeviceId) {
++        final long key = ((long) uid << 8) | AppOpsManager.opToSwitch(code);
++        final long now = SystemClock.uptimeMillis();
++        synchronized (this) {
++            if (now - mGuardedCheckReported.get(key, 0) < GUARDED_CHECK_REPORT_GAP_MS) {
++                return;
++            }
++            mGuardedCheckReported.put(key, now);
++            scheduleOpNotedIfNeededLocked(code, uid, packageName, attributionTag,
++                    virtualDeviceId, OP_FLAG_TRUSTED_PROXIED, AppOpsManager.MODE_IGNORED);
++        }
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index bbd08ac734d90..fdad9b11b7829 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -7487,6 +7487,14 @@ public class AudioService extends IAudioService.Stub
+         }
+     }
+ 
++    private static boolean isCallModeHandler(SetModeDeathHandler h) {
++        final int mode = h.getMode();
++        return mode == AudioSystem.MODE_IN_CALL
++                || mode == AudioSystem.MODE_IN_COMMUNICATION
++                || mode == AudioSystem.MODE_CALL_REDIRECT
++                || mode == AudioSystem.MODE_COMMUNICATION_REDIRECT;
++    }
++
+     @GuardedBy("mDeviceBroker.mSetModeLock")
+     private SetModeDeathHandler getAudioModeOwnerHandler() {
+         // The Audio mode owner is:
+@@ -7505,8 +7513,15 @@ public class AudioService extends IAudioService.Stub
+                         privilegedModeOwner = h;
+                     }
+                 } else {
++                    // NX809J: an app in a call keeps the mode against newer non-call requests,
++                    // e.g. a background app's MODE_RINGTONE. Otherwise "most recent wins" drops a
++                    // VoIP call out of call audio mid-call: playback falls back to A2DP and the
++                    // headset mic (SCO) goes silent (WhatsApp vs Keeta, 2026-10-10).
++                    final boolean inCall = isCallModeHandler(h);
+                     if (modeOwner == null
+-                            || h.getUpdateTime() > modeOwner.getUpdateTime()) {
++                            || (inCall && !isCallModeHandler(modeOwner))
++                            || (inCall == isCallModeHandler(modeOwner)
++                                    && h.getUpdateTime() > modeOwner.getUpdateTime())) {
+                         modeOwner = h;
+                     }
+                 }
+diff --git a/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java b/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
+index 05b76d05528f4..71968b5a97499 100644
+--- a/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
++++ b/services/core/java/com/android/server/display/DeviceStateToLayoutMap.java
+@@ -92,9 +92,15 @@ class DeviceStateToLayoutMap {
+                 DATA_CONFIG_FILE_PATH);
+         if (configFileFromDataDir.exists()) {
+             return configFileFromDataDir;
+-        } else {
+-            return Environment.buildPath(Environment.getVendorDirectory(), CONFIG_FILE_PATH);
+         }
++        // Devices that run on a prebuilt vendor image cannot add the file there: let the
++        // product partition provide it.
++        final File configFileFromProductDir = Environment.buildPath(
++                Environment.getProductDirectory(), CONFIG_FILE_PATH);
++        if (configFileFromProductDir.exists()) {
++            return configFileFromProductDir;
++        }
++        return Environment.buildPath(Environment.getVendorDirectory(), CONFIG_FILE_PATH);
+     }
+ 
+     public void dumpLocked(IndentingPrintWriter ipw) {
+diff --git a/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java b/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java
+index 7ddb61e5ca52d..f90553e92448e 100644
+--- a/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java
++++ b/services/core/java/com/android/server/speech/RemoteSpeechRecognitionService.java
+@@ -66,6 +66,8 @@ final class RemoteSpeechRecognitionService extends ServiceConnector.Impl<IRecogn
+ 
+     private final int mCallingUid;
+     private final ComponentName mComponentName;
++    private final Context mNxContext;
++    private final int mNxUserId;
+ 
+     RemoteSpeechRecognitionService(
+             Context context,
+@@ -81,6 +83,8 @@ final class RemoteSpeechRecognitionService extends ServiceConnector.Impl<IRecogn
+ 
+         mCallingUid = callingUid;
+         mComponentName = serviceName;
++        mNxContext = context;
++        mNxUserId = userId;
+ 
+         if (DEBUG) {
+             Slog.i(TAG, "Bound to recognition service at: " + serviceName.flattenToString() + ".");
+@@ -113,6 +117,8 @@ final class RemoteSpeechRecognitionService extends ServiceConnector.Impl<IRecogn
+             return;
+         }
+ 
++        reportRequest(recognizerIntent, attributionSource);
++
+         if (!mConnected) {
+             tryRespondWithError(listener, SpeechRecognizer.ERROR_SERVER_DISCONNECTED);
+             return;
+@@ -236,6 +242,62 @@ final class RemoteSpeechRecognitionService extends ServiceConnector.Impl<IRecogn
+         }
+     }
+ 
++    /** RedMagic Control's receiver for {@link #reportRequest}. */
++    private static final String NX_ACTION_SPEECH_REQUEST = "com.madrid.micontrol.SPEECH_REQUEST";
++
++    /**
++     * NX809J: recognition services (Speech Services by Google) open the mic under their own
++     * identity, so app ops never show which app asked. Log the requester and what it asked for,
++     * and tell RedMagic Control, which keeps a log line and a silent notification.
++     */
++    private void reportRequest(Intent recognizerIntent, AttributionSource attributionSource) {
++        try {
++            String pkg = attributionSource.getPackageName();
++            if (pkg == null) {
++                String[] pkgs = mNxContext.getPackageManager().getPackagesForUid(mCallingUid);
++                pkg = pkgs != null && pkgs.length > 0 ? pkgs[0] : String.valueOf(mCallingUid);
++            }
++            final Bundle extras = recognizerIntent != null ? recognizerIntent.getExtras() : null;
++            final boolean suppliedAudio = extras != null
++                    && extras.containsKey(android.speech.RecognizerIntent.EXTRA_AUDIO_SOURCE);
++            final String model = extras != null
++                    ? extras.getString(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL) : null;
++            final String language = extras != null
++                    ? extras.getString(android.speech.RecognizerIntent.EXTRA_LANGUAGE) : null;
++            final String callingPkg = extras != null
++                    ? extras.getString(android.speech.RecognizerIntent.EXTRA_CALLING_PACKAGE) : null;
++            final String action = recognizerIntent != null ? recognizerIntent.getAction() : null;
++            Slog.i(TAG, "NX809J speech request: pkg=" + pkg + " uid=" + mCallingUid
++                    + " tag=" + attributionSource.getAttributionTag()
++                    + " service=" + mComponentName.flattenToShortString()
++                    + " source=" + (suppliedAudio ? "supplied-audio" : "microphone")
++                    + " model=" + model + " lang=" + language + " callingPkg=" + callingPkg
++                    + " action=" + action);
++            final Intent i = new Intent(NX_ACTION_SPEECH_REQUEST)
++                    .setPackage("com.madrid.micontrol")
++                    .addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_INCLUDE_STOPPED_PACKAGES)
++                    .putExtra("pkg", pkg)
++                    .putExtra("uid", mCallingUid)
++                    .putExtra("tag", attributionSource.getAttributionTag())
++                    .putExtra("service", mComponentName.getPackageName())
++                    .putExtra("supplied_audio", suppliedAudio)
++                    .putExtra("model", model)
++                    .putExtra("language", language)
++                    .putExtra("calling_pkg", callingPkg)
++                    .putExtra("action", action)
++                    .putExtra("time", System.currentTimeMillis());
++            final long token = android.os.Binder.clearCallingIdentity();
++            try {
++                mNxContext.sendBroadcastAsUser(i, android.os.UserHandle.of(mNxUserId),
++                        android.Manifest.permission.INTERACT_ACROSS_USERS_FULL);
++            } finally {
++                android.os.Binder.restoreCallingIdentity(token);
++            }
++        } catch (Throwable t) {
++            Slog.w(TAG, "NX809J speech request report failed", t);
++        }
++    }
++
+     void checkRecognitionSupport(
+             Intent recognizerIntent,
+             AttributionSource attributionSource,
+diff --git a/services/core/java/com/android/server/wm/ActivityRecord.java b/services/core/java/com/android/server/wm/ActivityRecord.java
+index 61b8c041ed3b5..5d3868affd751 100644
+--- a/services/core/java/com/android/server/wm/ActivityRecord.java
++++ b/services/core/java/com/android/server/wm/ActivityRecord.java
+@@ -9541,6 +9541,14 @@ final class ActivityRecord extends WindowToken {
+ 
+     @Override
+     boolean isSyncFinished(BLASTSyncEngine.SyncGroup group) {
++        if (mDisplayContent != null && !mDisplayContent.isDefaultDisplay
++                && (mDisplayContent.isSleeping()
++                        || mDisplayContent.getDisplayInfo().state == android.view.Display.STATE_OFF)) {
++            // A second built-in display that is asleep (a rear screen in its own power group)
++            // draws nothing: a transition on the default display, the keyguard going away
++            // above all, must not wait out the sync timeout for it.
++            return true;
++        }
+         if (task != null && task.mSharedStartingData != null) {
+             final WindowState startingWin = task.topStartingWindow();
+             if (startingWin != null && startingWin.mSyncState == SYNC_STATE_READY
+diff --git a/services/core/java/com/android/server/wm/DisplayContent.java b/services/core/java/com/android/server/wm/DisplayContent.java
+index ce5282a4d3edc..f4850bcefdaef 100644
+--- a/services/core/java/com/android/server/wm/DisplayContent.java
++++ b/services/core/java/com/android/server/wm/DisplayContent.java
+@@ -630,6 +630,11 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+      */
+     ActivityRecord mFocusedApp = null;
+ 
++    /** NX809J privacy guard: uptime of the last touch DOWN on this display, and of the last
++     *  UP/CANCEL (0 while a pointer is down). Lock-free; read through WindowManagerInternal. */
++    volatile long mTouchDownUptime;
++    volatile long mTouchUpUptime;
++
+     /**
+      * We only respect the orientation request from apps below this {@link TaskDisplayArea}.
+      * It is the last focused {@link TaskDisplayArea} on this display that handles orientation
+@@ -1321,6 +1326,21 @@ class DisplayContent extends RootDisplayArea implements WindowManagerPolicy.Disp
+             registerPointerEventListener(
+                     mWmService.mAtmService.getRecentTasks().getInputListener());
+         }
++        // NX809J privacy guard: remember whether a finger is on this display, so a touch-bound
++        // allowance (hold-to-record buttons) can tell a press from a silent sensor grab.
++        registerPointerEventListener(event -> {
++            if (!event.isTouchEvent()) return;
++            switch (event.getActionMasked()) {
++                case android.view.MotionEvent.ACTION_DOWN:
++                    mTouchDownUptime = event.getEventTime();
++                    mTouchUpUptime = 0;
++                    break;
++                case android.view.MotionEvent.ACTION_UP:
++                case android.view.MotionEvent.ACTION_CANCEL:
++                    mTouchUpUptime = android.os.SystemClock.uptimeMillis();
++                    break;
++            }
++        });
+ 
+         mDeviceStateController = deviceStateController;
+ 
+diff --git a/services/core/java/com/android/server/wm/WindowManagerInternal.java b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+index ce2ae630733b8..28c180ba126de 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerInternal.java
++++ b/services/core/java/com/android/server/wm/WindowManagerInternal.java
+@@ -882,6 +882,13 @@ public abstract class WindowManagerInternal {
+      */
+     public abstract int getTopFocusedDisplayId();
+ 
++    /**
++     * NX809J privacy guard: the focused activity while a finger is on its display (a pointer is
++     * down, or lifted less than graceMs ago), else null. Lock-free heuristic for touch-bound
++     * allowances; never blocks on the window manager lock.
++     */
++    public abstract android.content.ComponentName getTouchedActivity(long graceMs);
++
+     /**
+      * @return The UI context of top focused display.
+      */
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+index 7755c51cd1969..3842382133f99 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -893,6 +893,8 @@ public class WindowManagerService extends IWindowManager.Stub
+                 Settings.Secure.getUriFor(LIQUID_GLASS_STYLE_SETTING);
+         private final Uri mLiquidGlassRefractionUri =
+                 Settings.Secure.getUriFor(LIQUID_GLASS_REFRACTION_SETTING);
++        // NX809J: per-app "ignore FLAG_SECURE" list (RM Control -> Privacy -> Screenshots).
++        private final Uri mRmScreenshotAllowUri = Settings.Secure.getUriFor(RM_SCREENSHOT_ALLOW);
+ 
+         public SettingsObserver() {
+             super(new Handler());
+@@ -950,6 +952,8 @@ public class WindowManagerService extends IWindowManager.Stub
+                     UserHandle.USER_ALL);
+             resolver.registerContentObserver(mLiquidGlassRefractionUri, false, this,
+                     UserHandle.USER_ALL);
++            resolver.registerContentObserver(mRmScreenshotAllowUri, false, this,
++                    UserHandle.USER_ALL);
+         }
+ 
+         @Override
+@@ -1027,6 +1031,11 @@ public class WindowManagerService extends IWindowManager.Stub
+                 return;
+             }
+ 
++            if (mRmScreenshotAllowUri.equals(uri)) {
++                updateRmScreenshotAllow();
++                return;
++            }
++
+             @UpdateAnimationScaleMode
+             final int mode;
+             if (mWindowAnimationScaleUri.equals(uri)) {
+@@ -1050,6 +1059,7 @@ public class WindowManagerService extends IWindowManager.Stub
+             updateEvolutionBlockScreenCaptureDetection();
+             updateWallpaperZoomEnabled();
+             syncLiquidGlass(mContext.getContentResolver());
++            updateRmScreenshotAllow();
+         }
+ 
+         void updateWallpaperZoomEnabled() {
+@@ -1187,6 +1197,32 @@ public class WindowManagerService extends IWindowManager.Stub
+             }
+         }
+ 
++        /**
++         * NX809J: re-read the per-app FLAG_SECURE allowlist for the current user and re-flag
++         * every live surface, so a change applies to windows that are already on screen.
++         */
++        void updateRmScreenshotAllow() {
++            final String raw = Settings.Secure.getStringForUser(mContext.getContentResolver(),
++                    RM_SCREENSHOT_ALLOW, mCurrentUserId);
++            final ArraySet<String> pkgs = new ArraySet<>();
++            if (raw != null) {
++                for (String p : raw.split(",")) {
++                    p = p.trim();
++                    if (!p.isEmpty()) pkgs.add(p);
++                }
++            }
++            synchronized (mGlobalLock) {
++                if (mRmScreenshotAllow.equals(pkgs)) {
++                    return;
++                }
++                mRmScreenshotAllow.clear();
++                mRmScreenshotAllow.addAll(pkgs);
++                if (mRoot != null) {
++                    mRoot.refreshSecureSurfaceState();
++                }
++            }
++        }
++
+         void updateEvolutionBlockScreenCaptureDetection() {
+             final ContentResolver resolver = mContext.getContentResolver();
+             final boolean wasRecordDetectionBlocked = isScreenRecordDetectionBlocked();
+@@ -1410,6 +1446,21 @@ public class WindowManagerService extends IWindowManager.Stub
+ 
+     private volatile boolean mDisableSecureWindows = false;
+ 
++    /**
++     * NX809J: Settings.Secure key holding comma-separated package names whose windows are never
++     * marked secure, i.e. FLAG_SECURE is ignored for just those apps (screenshots, screen
++     * recording, recents thumbnails all work). Server-side only, so the app still sees its own
++     * flag set and cannot tell. Written by RM Control (Privacy -> Screenshots).
++     */
++    static final String RM_SCREENSHOT_ALLOW = "rm_screenshot_allow";
++    @GuardedBy("mGlobalLock")
++    private final ArraySet<String> mRmScreenshotAllow = new ArraySet<>();
++
++    /** NX809J: true when {@code pkg} is on the per-app "ignore FLAG_SECURE" list. */
++    boolean isSecureIgnoredForPackage(String pkg) {
++        return pkg != null && !mRmScreenshotAllow.isEmpty() && mRmScreenshotAllow.contains(pkg);
++    }
++
+     /** Creates an instance of the WindowManagerService for the system server. */
+     public static WindowManagerService main(@NonNull final Context context,
+             @NonNull final InputManagerService im, final boolean showBootMsgs,
+@@ -4315,6 +4366,7 @@ public class WindowManagerService extends IWindowManager.Stub
+             mSettingsObserver.updateMagnifyIme();
+             mSettingsObserver.updateWallpaperZoomEnabled();
+         }
++        mSettingsObserver.updateRmScreenshotAllow();   // NX809J: list is per user
+     }
+ 
+     /**
+@@ -7553,6 +7605,7 @@ public class WindowManagerService extends IWindowManager.Stub
+         });
+         pw.print("  mBlurEnabled="); pw.println(mBlurController.getBlurEnabled());
+         pw.print("  mDisableSecureWindows="); pw.println(mDisableSecureWindows);
++        pw.print("  mRmScreenshotAllow="); pw.println(mRmScreenshotAllow);
+ 
+         mInputManagerCallback.dump(pw, "  ");
+         mSnapshotController.dump(pw, " ");
+@@ -8502,6 +8555,9 @@ public class WindowManagerService extends IWindowManager.Stub
+         mPolicy.registerShortcutKey(shortcutCode, shortcutKeyReceiver);
+     }
+ 
++    /** A pointer "down" without an UP for longer than this is treated as not touching. */
++    private static final long TOUCHED_MAX_HOLD_MS = 120_000L;
++
+     private final class LocalService extends WindowManagerInternal {
+ 
+         @Override
+@@ -9253,6 +9309,26 @@ public class WindowManagerService extends IWindowManager.Stub
+             }
+         }
+ 
++        @Override
++        public ComponentName getTouchedActivity(long graceMs) {
++            // No lock: a stale read costs one wrong allow/deny of a guarded sensor op at most.
++            // The caller may hold the app-ops lock, so never wait for mGlobalLock here.
++            final DisplayContent dc;
++            try {
++                dc = mRoot.getTopFocusedDisplayContent();
++            } catch (RuntimeException e) {
++                return null;                  // display list changing under us: treat as untouched
++            }
++            if (dc == null) return null;
++            final long down = dc.mTouchDownUptime;
++            if (down == 0) return null;
++            final long now = SystemClock.uptimeMillis();
++            final long up = dc.mTouchUpUptime;
++            if (up != 0 ? now - up > graceMs : now - down > TOUCHED_MAX_HOLD_MS) return null;
++            final ActivityRecord app = dc.mFocusedApp;
++            return app != null ? app.mActivityComponent : null;
++        }
++
+         @Override
+         public Context getTopFocusedDisplayUiContext() {
+             synchronized (mGlobalLock) {
+@@ -11383,7 +11459,10 @@ public class WindowManagerService extends IWindowManager.Stub
+             displayContent.forAllActivities(
+                     (ar) -> {
+                         if (!notifiedApps.contains(ar.mActivityComponent) && ar.isVisible()
+-                                && ar.isRegisteredForScreenCaptureCallback()) {
++                                && ar.isRegisteredForScreenCaptureCallback()
++                                // Apps on the per-app screenshot allowlist are neither able to
++                                // block the capture nor told about it.
++                                && !isSecureIgnoredForPackage(ar.packageName)) {
+                             ar.reportScreenCaptured();
+                             notifiedApps.add(ar.mActivityComponent);
+                         }
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 281af433e9960..eaa2459f9006a 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -1978,7 +1978,11 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+         }
+ 
+         if ((mAttrs.flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) {
+-            return true;
++            // NX809J: per-app allowlist skips only the app's own FLAG_SECURE; device-policy and
++            // sensitive-content protection below still apply.
++            if (!mWmService.isSecureIgnoredForPackage(getOwningPackage())) {
++                return true;
++            }
+         }
+ 
+         // block screen capture to protect sensitive notifications or content on the screen.
+diff --git a/services/permission/java/com/android/server/permission/access/appop/AppOpService.kt b/services/permission/java/com/android/server/permission/access/appop/AppOpService.kt
+index c396d0bfdb368..47e3a47d6004a 100644
+--- a/services/permission/java/com/android/server/permission/access/appop/AppOpService.kt
++++ b/services/permission/java/com/android/server/permission/access/appop/AppOpService.kt
+@@ -18,9 +18,12 @@ package com.android.server.permission.access.appop
+ 
+ import android.app.AppOpsManager
+ import android.companion.virtual.VirtualDeviceManager
++import android.database.ContentObserver
++import android.net.Uri
+ import android.os.Handler
+ import android.os.UserHandle
+ import android.permission.PermissionManager
++import android.provider.Settings
+ import android.util.ArrayMap
+ import android.util.ArraySet
+ import android.util.LongSparseArray
+@@ -30,6 +33,8 @@ import android.util.SparseBooleanArray
+ import android.util.SparseIntArray
+ import com.android.internal.annotations.VisibleForTesting
+ import com.android.internal.util.IntPair
++import com.android.server.LocalServices
++import com.android.server.wm.WindowManagerInternal
+ import com.android.server.appop.AppOpsCheckingServiceInterface
+ import com.android.server.appop.AppOpsCheckingServiceInterface.AppOpsModeChangedListener
+ import com.android.server.permission.access.AccessCheckingService
+@@ -44,10 +49,12 @@ import com.android.server.permission.access.appop.AppOpModes.MODE_FOREGROUND
+ import com.android.server.permission.access.appop.AppOpModes.MODE_IGNORED
+ import com.android.server.permission.access.collection.forEachIndexed
+ import com.android.server.permission.access.collection.set
++import com.android.server.permission.access.immutable.anyIndexed
+ import com.android.server.permission.access.permission.AppIdPermissionPolicy
+ import com.android.server.permission.access.permission.DevicePermissionPolicy
+ import com.android.server.permission.access.permission.PermissionFlags
+ import com.android.server.permission.access.permission.PermissionService
++import com.android.server.pm.UserManagerInternal
+ 
+ class AppOpService(private val service: AccessCheckingService) : AppOpsCheckingServiceInterface {
+     private val packagePolicy =
+@@ -79,6 +86,21 @@ class AppOpService(private val service: AccessCheckingService) : AppOpsCheckingS
+ 
+     private lateinit var handler: Handler
+ 
++    // RedMagic privacy guard: Settings.Secure rm_privacy_guard = "pkg:mask,pkg:mask" (per user;
++    // mask bits 1 = camera, 2 = microphone, 4 = location). A guarded package's runtime app op is
++    // reported as MODE_IGNORED while its permission stays granted, so the app never notices the
++    // block. Runtime-permission op modes are derived from permission flags right here (setUidMode
++    // is a no-op for them), so this is the only place such an override can live.
++    // userId -> packageName -> mask
++    @Volatile private var privacyGuard = SparseArray<ArrayMap<String, Int>>()
++    private val privacyGuardLock = Any()
++    // Touch-bound screen rules: Settings.Secure rm_privacy_touch = "pkg/activity:mask,...". While
++    // that activity is focused AND a finger is on the screen (hold-to-record buttons), the masked
++    // ops pass; the same op with no finger down stays guarded. No mode-change event is involved,
++    // so a recording that started under a finger keeps running after lift-off (WhatsApp's
++    // swipe-to-lock) until the app stops it. userId -> "pkg/cls" -> mask
++    @Volatile private var privacyTouch = SparseArray<ArrayMap<String, Int>>()
++
+     @Volatile private var listeners = ArraySet<AppOpsModeChangedListener>()
+     private val listenersLock = Any()
+ 
+@@ -109,6 +131,244 @@ class AppOpService(private val service: AccessCheckingService) : AppOpsCheckingS
+         val permissionListener = OnPermissionFlagsChangedListener()
+         permissionPolicy.addOnPermissionFlagsChangedListener(permissionListener)
+         devicePermissionPolicy.addOnPermissionFlagsChangedListener(permissionListener)
++        registerPrivacyGuardObserver()
++    }
++
++    private fun privacyGuardBitForOp(appOpCode: Int): Int =
++        when (appOpCode) {
++            AppOpsManager.OP_CAMERA -> PRIVACY_GUARD_CAMERA
++            AppOpsManager.OP_RECORD_AUDIO -> PRIVACY_GUARD_MIC
++            AppOpsManager.OP_COARSE_LOCATION,
++            AppOpsManager.OP_FINE_LOCATION -> PRIVACY_GUARD_LOCATION
++            AppOpsManager.OP_READ_CONTACTS,
++            AppOpsManager.OP_WRITE_CONTACTS -> PRIVACY_GUARD_CONTACTS
++            AppOpsManager.OP_READ_MEDIA_IMAGES,
++            AppOpsManager.OP_READ_MEDIA_VIDEO,
++            AppOpsManager.OP_READ_MEDIA_VISUAL_USER_SELECTED -> PRIVACY_GUARD_MEDIA_VISUAL
++            AppOpsManager.OP_READ_MEDIA_AUDIO -> PRIVACY_GUARD_MEDIA_AUDIO
++            AppOpsManager.OP_READ_EXTERNAL_STORAGE,
++            AppOpsManager.OP_WRITE_EXTERNAL_STORAGE -> PRIVACY_GUARD_FILES
++            AppOpsManager.OP_BLUETOOTH_SCAN,
++            AppOpsManager.OP_BLUETOOTH_CONNECT,
++            AppOpsManager.OP_BLUETOOTH_ADVERTISE -> PRIVACY_GUARD_NEARBY
++            AppOpsManager.OP_READ_PHONE_STATE,
++            AppOpsManager.OP_READ_PHONE_NUMBERS,
++            AppOpsManager.OP_READ_CALL_LOG,
++            AppOpsManager.OP_WRITE_CALL_LOG -> PRIVACY_GUARD_PHONE
++            AppOpsManager.OP_READ_SMS,
++            AppOpsManager.OP_RECEIVE_SMS,
++            AppOpsManager.OP_SEND_SMS,
++            AppOpsManager.OP_RECEIVE_MMS -> PRIVACY_GUARD_SMS
++            AppOpsManager.OP_READ_CALENDAR,
++            AppOpsManager.OP_WRITE_CALENDAR -> PRIVACY_GUARD_CALENDAR
++            AppOpsManager.OP_BODY_SENSORS,
++            AppOpsManager.OP_ACTIVITY_RECOGNITION -> PRIVACY_GUARD_SENSORS
++            else -> 0
++        }
++
++    private fun readPrivacyGuard(userId: Int): ArrayMap<String, Int> =
++        readRuleString(PRIVACY_GUARD_SETTING, userId)
++
++    private fun readRuleString(setting: String, userId: Int): ArrayMap<String, Int> {
++        val out = ArrayMap<String, Int>()
++        val raw =
++            try {
++                Settings.Secure.getStringForUser(context.contentResolver, setting, userId)
++            } catch (e: Exception) {
++                null
++            }
++        if (raw.isNullOrEmpty()) {
++            return out
++        }
++        for (item in raw.split(',')) {
++            val colon = item.lastIndexOf(':')
++            if (colon <= 0) {
++                continue
++            }
++            val mask = item.substring(colon + 1).trim().toIntOrNull() ?: continue
++            if (mask != 0) {
++                out[item.substring(0, colon).trim()] = mask
++            }
++        }
++        return out
++    }
++
++    private fun allUserIds(): IntArray =
++        LocalServices.getService(UserManagerInternal::class.java)?.userIds
++            ?: intArrayOf(UserHandle.USER_SYSTEM)
++
++    private fun registerPrivacyGuardObserver() {
++        synchronized(privacyGuardLock) {
++            val guard = SparseArray<ArrayMap<String, Int>>()
++            for (userId in allUserIds()) {
++                guard.put(userId, readPrivacyGuard(userId))
++            }
++            privacyGuard = guard
++        }
++        reloadPrivacyTouch()
++        context.contentResolver.registerContentObserver(
++            Settings.Secure.getUriFor(PRIVACY_TOUCH_SETTING),
++            false,
++            object : ContentObserver(handler) {
++                override fun onChange(selfChange: Boolean, uri: Uri?, userId: Int) {
++                    reloadPrivacyTouch()
++                }
++            },
++            UserHandle.USER_ALL,
++        )
++        val observer =
++            object : ContentObserver(handler) {
++                override fun onChange(selfChange: Boolean, uri: Uri?, userId: Int) {
++                    if (userId == UserHandle.USER_ALL) {
++                        for (u in allUserIds()) {
++                            reloadPrivacyGuard(u)
++                        }
++                    } else {
++                        reloadPrivacyGuard(userId)
++                    }
++                }
++            }
++        context.contentResolver.registerContentObserver(
++            Settings.Secure.getUriFor(PRIVACY_GUARD_SETTING),
++            false,
++            observer,
++            UserHandle.USER_ALL,
++        )
++    }
++
++    /** Touch rules change nothing an app can observe, so no listener needs telling. */
++    private fun reloadPrivacyTouch() {
++        val touch = SparseArray<ArrayMap<String, Int>>()
++        for (userId in allUserIds()) {
++            val rules = readRuleString(PRIVACY_TOUCH_SETTING, userId)
++            if (rules.isNotEmpty()) {
++                touch.put(userId, rules)
++            }
++        }
++        privacyTouch = touch
++        Slog.i(LOG_TAG, "privacy touch rules: $touch")
++    }
++
++    private fun reloadPrivacyGuard(userId: Int) {
++        val newRules = readPrivacyGuard(userId)
++        val oldRules: ArrayMap<String, Int>
++        synchronized(privacyGuardLock) {
++            oldRules = privacyGuard[userId] ?: ArrayMap()
++            if (oldRules == newRules) {
++                return
++            }
++            val guard = SparseArray<ArrayMap<String, Int>>()
++            privacyGuard.forEachIndexed { _, u, rules -> guard.put(u, rules) }
++            guard.put(userId, newRules)
++            privacyGuard = guard
++        }
++        Slog.i(LOG_TAG, "privacy guard changed for user $userId: $newRules")
++        // Tell AppOpsService (cache invalidation, op-changed watchers such as audioserver and
++        // cameraserver) about every (uid, op) whose effective mode may have changed.
++        val listenersLocal = listeners
++        val ops =
++            intArrayOf(
++                AppOpsManager.OP_CAMERA,
++                AppOpsManager.OP_RECORD_AUDIO,
++                AppOpsManager.OP_COARSE_LOCATION,
++                AppOpsManager.OP_FINE_LOCATION,
++                AppOpsManager.OP_READ_CONTACTS,
++                AppOpsManager.OP_WRITE_CONTACTS,
++                AppOpsManager.OP_READ_MEDIA_IMAGES,
++                AppOpsManager.OP_READ_MEDIA_VIDEO,
++                AppOpsManager.OP_READ_MEDIA_VISUAL_USER_SELECTED,
++                AppOpsManager.OP_READ_MEDIA_AUDIO,
++                AppOpsManager.OP_READ_EXTERNAL_STORAGE,
++                AppOpsManager.OP_WRITE_EXTERNAL_STORAGE,
++                AppOpsManager.OP_BLUETOOTH_SCAN,
++                AppOpsManager.OP_BLUETOOTH_CONNECT,
++                AppOpsManager.OP_BLUETOOTH_ADVERTISE,
++                AppOpsManager.OP_READ_PHONE_STATE,
++                AppOpsManager.OP_READ_PHONE_NUMBERS,
++                AppOpsManager.OP_READ_CALL_LOG,
++                AppOpsManager.OP_WRITE_CALL_LOG,
++                AppOpsManager.OP_READ_SMS,
++                AppOpsManager.OP_RECEIVE_SMS,
++                AppOpsManager.OP_SEND_SMS,
++                AppOpsManager.OP_RECEIVE_MMS,
++                AppOpsManager.OP_READ_CALENDAR,
++                AppOpsManager.OP_WRITE_CALENDAR,
++                AppOpsManager.OP_BODY_SENSORS,
++                AppOpsManager.OP_ACTIVITY_RECOGNITION,
++            )
++        val packageNames = ArraySet<String>(oldRules.keys)
++        packageNames.addAll(newRules.keys)
++        packageNames.forEachIndexed { _, packageName ->
++            val changedBits = (oldRules[packageName] ?: 0) xor (newRules[packageName] ?: 0)
++            if (changedBits == 0) {
++                return@forEachIndexed
++            }
++            val appId =
++                service.getState { state.externalState.packageStates[packageName]?.appId }
++                    ?: return@forEachIndexed
++            val uid = UserHandle.getUid(userId, appId)
++            for (op in ops) {
++                if ((changedBits and privacyGuardBitForOp(op)) == 0) {
++                    continue
++                }
++                val mode = getUidMode(uid, VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT, op)
++                listenersLocal.forEachIndexed { _, listener ->
++                    listener.onUidModeChanged(
++                        uid,
++                        op,
++                        mode,
++                        VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT,
++                    )
++                }
++            }
++        }
++    }
++
++    /** Any guarded package in the app ID blocks the whole (shared) UID. */
++    private fun GetStateScope.isPrivacyGuarded(appId: Int, userId: Int, op: Int): Boolean {
++        val bit = privacyGuardBitForOp(op)
++        if (bit == 0) {
++            return false
++        }
++        val rules = privacyGuard[userId] ?: return false
++        if (rules.isEmpty()) {
++            return false
++        }
++        val packageNames = state.externalState.appIdPackageNames[appId] ?: return false
++        if (!packageNames.anyIndexed { _, packageName -> ((rules[packageName] ?: 0) and bit) != 0 }) {
++            return false
++        }
++        // Touch-bound screen rule: the focused activity has a finger on it right now.
++        val touch = privacyTouch[userId]
++        if (touch != null) {
++            val touched =
++                LocalServices.getService(WindowManagerInternal::class.java)
++                    ?.getTouchedActivity(PRIVACY_TOUCH_GRACE_MS)
++            if (
++                touched != null &&
++                    packageNames.contains(touched.packageName) &&
++                    ((touch[touched.packageName + "/" + touched.className] ?: 0) and bit) != 0
++            ) {
++                return false
++            }
++        }
++        // Android's own "Select photos" (partial access) is a stronger, user-chosen limit than the
++        // guard: the app can only ever see the pictures the user picked. Guarding that op on top
++        // makes the app believe it has no permission at all, so it re-launches the system picker
++        // and the selection looks "reset" every few minutes (Alibaba.com, 2026-09-28). Let the
++        // user-selected op through while full photo/video access is not granted.
++        if (op == AppOpsManager.OP_READ_MEDIA_VISUAL_USER_SELECTED) {
++            val fullAccess =
++                PARTIAL_ACCESS_FULL_PERMISSIONS.any { permissionName ->
++                    PermissionFlags.isAppOpGranted(
++                        with(permissionPolicy) { getPermissionFlags(appId, userId, permissionName) }
++                    )
++                }
++            if (!fullAccess) {
++                return false
++            }
++        }
++        return true
+     }
+ 
+     private fun createPermissionAppOpMapping() {
+@@ -184,11 +444,24 @@ class AppOpService(private val service: AccessCheckingService) : AppOpsCheckingS
+             service.getState { with(appIdPolicy) { getAppOpMode(appId, userId, opName) } }
+         } else {
+             service.getState {
+-                getUidModeFromPermissionState(appId, userId, permissionName, deviceId)
++                if (isPrivacyGuarded(appId, userId, op)) {
++                    MODE_IGNORED
++                } else {
++                    getUidModeFromPermissionState(appId, userId, permissionName, deviceId)
++                }
+             }
+         }
+     }
+ 
++    override fun isPrivacyGuarded(uid: Int, op: Int): Boolean {
++        if (runtimeAppOpToPermissionNames[op] == null) {
++            return false
++        }
++        val appId = UserHandle.getAppId(uid)
++        val userId = UserHandle.getUserId(uid)
++        return service.getState { isPrivacyGuarded(appId, userId, op) }
++    }
++
+     private fun getUidModes(uid: Int): ArrayMap<String, Int>? {
+         val appId = UserHandle.getAppId(uid)
+         val userId = UserHandle.getUserId(uid)
+@@ -568,6 +841,28 @@ class AppOpService(private val service: AccessCheckingService) : AppOpsCheckingS
+     }
+ 
+     companion object {
++        private const val PRIVACY_GUARD_SETTING = "rm_privacy_guard"
++        private const val PRIVACY_TOUCH_SETTING = "rm_privacy_touch"
++        /** A finger lifted this recently still counts as touching (tap-to-record latency). */
++        private const val PRIVACY_TOUCH_GRACE_MS = 700L
++        private const val PRIVACY_GUARD_CAMERA = 1
++        private const val PRIVACY_GUARD_MIC = 2
++        private const val PRIVACY_GUARD_LOCATION = 4
++        private const val PRIVACY_GUARD_CONTACTS = 8
++        private const val PRIVACY_GUARD_MEDIA_VISUAL = 16
++        private const val PRIVACY_GUARD_MEDIA_AUDIO = 32
++        private const val PRIVACY_GUARD_FILES = 64
++        private const val PRIVACY_GUARD_NEARBY = 128
++        private const val PRIVACY_GUARD_PHONE = 256
++        private const val PRIVACY_GUARD_SMS = 512
++        private const val PRIVACY_GUARD_CALENDAR = 1024
++        private const val PRIVACY_GUARD_SENSORS = 2048
++        private val PARTIAL_ACCESS_FULL_PERMISSIONS =
++            arrayOf(
++                android.Manifest.permission.READ_MEDIA_IMAGES,
++                android.Manifest.permission.READ_MEDIA_VIDEO,
++            )
++        // Bit 4096 (AD_ID) is handled by the AD_ID permission patch, not the app-op guard.
+         private val LOG_TAG = AppOpService::class.java.simpleName
+     }
+ }
+diff --git a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+index 6d24a965fb632..43ab0d7f1992b 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+@@ -1447,6 +1447,28 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         }
+     }
+ 
++    /**
++     * Devices that keep the stock /vendor and /odm images carry preinstalled apps there that are
++     * signed with the OEM platform key and expect platform signature permissions. Treat that key
++     * as a platform signer, but only for packages on the (read-only, verified) vendor or odm
++     * partition and only for permissions defined by the platform. The certificate's SHA-256
++     * digest (hex) comes from ro.lineage.vendor_platform_cert; unset means no extra trust.
++     */
++    private fun isVendorPlatformSigned(
++        packageState: PackageState,
++        permission: Permission,
++        packageSigningDetails: SigningDetails,
++    ): Boolean {
++        if (permission.packageName != PLATFORM_PACKAGE_NAME) {
++            return false
++        }
++        if (!(packageState.isVendor || packageState.isOdm) || packageState.isUpdatedSystemApp) {
++            return false
++        }
++        val digest = VENDOR_PLATFORM_CERT_DIGEST ?: return false
++        return packageSigningDetails.hasSha256Certificate(digest)
++    }
++
+     private fun MutateStateScope.shouldGrantPermissionBySignature(
+         packageState: PackageState,
+         permission: Permission,
+@@ -1478,7 +1500,8 @@ class AppIdPermissionPolicy : SchemePolicy() {
+                 platformSigningDetails.checkCapability(
+                     packageSigningDetails,
+                     SigningDetails.CertCapabilities.PERMISSION,
+-                )
++                ) ||
++                isVendorPlatformSigned(packageState, permission, packageSigningDetails)
+         if (!Flags.signaturePermissionAllowlistEnabled()) {
+             return hasCommonSigner
+         }
+@@ -1590,6 +1613,19 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         if (!(packageState.isSystem && packageState.isPrivileged)) {
+             return true
+         }
++        // A package outside priv-app that shares a privileged UID is only scanned as privileged
++        // when it is not platform signed (InstallPackageHelper, "Exempt SharedUsers signed with
++        // the platform key"). On the stock ROM the OEM key is the platform key, so such a vendor
++        // app is not privileged there and its privapp deny list is ignored; keep that behaviour
++        // for apps signed with the vendor platform key.
++        if (
++            !packageState.path.path.contains("/priv-app/") &&
++                packageState.androidPackage?.signingDetails?.let {
++                    isVendorPlatformSigned(packageState, permission, it)
++                } == true
++        ) {
++            return true
++        }
+         if (
+             permission.packageName !in newState.externalState.privilegedPermissionAllowlistPackages
+         ) {
+@@ -2097,6 +2133,19 @@ class AppIdPermissionPolicy : SchemePolicy() {
+ 
+         private const val PLATFORM_PACKAGE_NAME = "android"
+ 
++        private val VENDOR_PLATFORM_CERT_DIGEST: ByteArray? = run {
++            val hex = android.os.SystemProperties.get("ro.lineage.vendor_platform_cert", "")
++            if (hex.length != 64) {
++                null
++            } else {
++                try {
++                    ByteArray(32) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
++                } catch (e: NumberFormatException) {
++                    null
++                }
++            }
++        }
++
+         // A set of permissions that we don't want to revoke when they are no longer implicit.
+         private val NO_IMPLICIT_FLAG_PERMISSIONS =
+             indexedSetOf(
+diff --git a/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt b/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
+index be35a31613f7e..09f71c7ade8e3 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/PermissionService.kt
+@@ -644,6 +644,12 @@ class PermissionService(private val service: AccessCheckingService) :
+         deviceId: String,
+         userId: Int,
+     ): Int {
++        // NX809J privacy guard: report the advertising-ID permission DENIED for apps the user has
++        // ad-ID-guarded, so GMS/microG return an all-zeros GAID. Gated on the exact permission
++        // name so the (rare) settings read only happens on an AD_ID check.
++        if (permissionName == AD_ID_PERMISSION && isAdIdGuarded(packageName, userId)) {
++            return PackageManager.PERMISSION_DENIED
++        }
+         if (!userManagerInternal.exists(userId)) {
+             return PackageManager.PERMISSION_DENIED
+         }
+@@ -662,6 +668,24 @@ class PermissionService(private val service: AccessCheckingService) :
+         }
+     }
+ 
++    /** NX809J privacy guard: is this package's advertising ID blocked (bit 4096 of its mask)? */
++    private fun isAdIdGuarded(packageName: String, userId: Int): Boolean {
++        val raw =
++            Settings.Secure.getStringForUser(
++                context.contentResolver,
++                PRIVACY_GUARD_SETTING,
++                userId,
++            ) ?: return false
++        for (item in raw.split(',')) {
++            val colon = item.indexOf(':')
++            if (colon <= 0) continue
++            if (item.substring(0, colon).trim() != packageName) continue
++            val mask = item.substring(colon + 1).trim().toIntOrNull() ?: return false
++            return (mask and PRIVACY_GUARD_AD_ID) != 0
++        }
++        return false
++    }
++
+     /**
+      * Check whether a permission is granted, without any validation on caller.
+      *
+@@ -3080,6 +3104,14 @@ class PermissionService(private val service: AccessCheckingService) :
+     companion object {
+         private val LOG_TAG = PermissionService::class.java.simpleName
+ 
++        // NX809J privacy guard: per-app advertising-ID block. GMS/microG gate the GAID on this
++        // permission; checkPermission() reports it DENIED for guarded apps (bit 4096 of the
++        // rm_privacy_guard mask) so they hand out an all-zeros advertising ID. EXPERIMENTAL:
++        // effective only if GMS re-checks the permission per request rather than caching it.
++        private const val PRIVACY_GUARD_SETTING = "rm_privacy_guard"
++        private const val PRIVACY_GUARD_AD_ID = 4096
++        private const val AD_ID_PERMISSION = "com.google.android.gms.permission.AD_ID"
++
+         /**
+          * This change makes it so that apps are told to show rationale for asking for background
+          * location access every time they request.

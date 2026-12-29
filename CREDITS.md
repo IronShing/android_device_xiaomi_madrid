@@ -14,6 +14,10 @@ adapted or learned from another project, and repeat the relevant lines in any pu
   lists them. <https://github.com/MindTheGapps/vendor_gapps> (branch `cinnamonbun`)
 - **LineageOS** — the ROM itself, and `hardware/xiaomi` (the telephony stub in
   `radio/xiaomi-telephony-stub` is copied from it). <https://github.com/LineageOS>
+- **Evolution X** — the ROM of the `evolution-cnb` branch. <https://github.com/Evolution-X>
+- **NX809J port** (own work) — the Evolution X branch's Dialer, Launcher3, LatinIME, privacy
+  guard, screenshot-to-clipboard and VoIP recorder changes are ported from our RedMagic 11 Pro
+  tree. <https://github.com/IronShing>
 - **Shizuku** (RikkaApps) — the user-service pattern the built-in rear shell follows.
   <https://github.com/RikkaApps/Shizuku>
 - **Qualcomm / Xiaomi** — proprietary telephony, IMS and vendor components taken unmodified from

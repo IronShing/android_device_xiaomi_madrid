@@ -141,6 +141,8 @@ rm -rf "${apextmp:?}"
 
 # APEX modules: none may be left on a key from the source tree (the private halves are public).
 KEYDIR="${ANDROID_BUILD_TOP:-.}/vendor/lineage-priv/keys"
+# Evolution X keeps the private keys under vendor/evolution-priv instead.
+[ -d "$KEYDIR" ] || KEYDIR="${ANDROID_BUILD_TOP:-.}/vendor/evolution-priv/keys"
 APKSIGNER="${ANDROID_BUILD_TOP:-.}/prebuilts/sdk/tools/linux/lib/apksigner.jar"
 JAVA="${ANDROID_BUILD_TOP:-.}/prebuilts/jdk/jdk21/linux-x86/bin/java"
 if res=$(python3 "$(dirname "$0")/apex_key_check.py" "$KEYDIR" "$APKSIGNER" "$JAVA" \

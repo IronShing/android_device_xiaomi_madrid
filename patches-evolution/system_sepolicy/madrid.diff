@@ -1,0 +1,58 @@
+diff --git a/Android.bp b/Android.bp
+index 9ff4263ff6..35c106b331 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -335,6 +335,8 @@ se_policy_cil {
+     src: ":system_ext_sepolicy.conf",
+     system_ext_specific: true,
+     filter_out: [":plat_sepolicy.cil"],
++    // madrid: rules for stock-vendor types, in optional blocks (see the file).
++    additional_cil_files: ["madrid_vendor_fixes.cil"],
+ }
+ 
+ // product_policy.conf - A combination of the private and public product policy
+diff --git a/madrid_vendor_fixes.cil b/madrid_vendor_fixes.cil
+new file mode 100644
+index 0000000000..8b739e466f
+--- /dev/null
++++ b/madrid_vendor_fixes.cil
+@@ -0,0 +1,39 @@
++;; Rules for types that only exist in the stock vendor policy. In an optional block, so the
++;; build (which checks system_ext policy without the vendor's) drops it and the phone, where
++;; init compiles everything together, keeps it.
++(optional madrid_qmipriod_log
++    (allow vendor_qmipriod vendor_qmipriod_data_file (dir (search write add_name)))
++    (allow vendor_qmipriod vendor_qmipriod_data_file (file (create open write getattr)))
++)
++;; The charge limit node has its own label (madrid_charging.te). Stock vendor domains reach it
++;; through the versioned sysfs attribute (seen: hal_batteryantiaging_default read denied), so
++;; put the new type into that attribute: they keep exactly the access they had on plain sysfs.
++(optional madrid_charge_limit_vendor_view
++    (typeattributeset sysfs_202604 (sysfs_madrid_charge_limit))
++)
++;; Video calling: the stock imsvtdaemon (system_ext, shipped from the stock image) has these
++;; rules in the stock system_ext policy; the open policy we build lacks them. One block each,
++;; so a type missing on some build drops only its own rule.
++(optional madrid_imsvt_videoservice
++    (typeattributeset hal_videoservice_client (vendor_imsvtdaemon))
++    (allow hal_videoservice vendor_imsvtdaemon (memfd_file (read write getattr map)))
++    (allow vendor_imsvtdaemon hal_videoservice (memfd_file (read write getattr map)))
++)
++(optional madrid_imsvt_permission
++    (allow vendor_imsvtdaemon permission_service (service_manager (find)))
++)
++(optional madrid_imsvt_audio_prop
++    (allow vendor_imsvtdaemon vendor_audio_prop (file (read getattr map open)))
++)
++(optional madrid_imsvt_frc_prop
++    (allow vendor_imsvtdaemon vendor_frc_prop (file (read getattr map open)))
++)
++(optional madrid_imsvt_diag
++    (allow vendor_imsvtdaemon vendor_hal_diaghal_service (service_manager (find)))
++)
++;; madrid_touchmodes (device/xiaomi/madrid/touch) calls the stock Xiaomi touch HAL.
++(optional madrid_touchmodes_hal
++    (allow madrid_touchmodes hal_touchfeature_xiaomi_service (service_manager (find)))
++    (allow madrid_touchmodes hal_touchfeature_xiaomi_default (binder (call transfer)))
++    (allow hal_touchfeature_xiaomi_default madrid_touchmodes (binder (transfer)))
++)

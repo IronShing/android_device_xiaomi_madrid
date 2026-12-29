@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The VoIP call recorder is a privileged app (/system/priv-app). The platform signature is not
+    enough for a signature|privileged permission: it must also be listed here. This build
+    enforces the list (ro.control_privapp_permissions=enforce), and a missing entry stops the
+    boot.
+
+    Every signature|privileged permission in AndroidManifest.xml needs a line here.
+    MANAGE_NOTIFICATION_LISTENERS (signature|installer) and MANAGE_EXTERNAL_STORAGE
+    (signature|appop|preinstalled) are not privileged and do not belong here.
+-->
+<permissions>
+    <privapp-permissions package="com.madrid.voiprecorder">
+        <permission name="android.permission.CAPTURE_AUDIO_OUTPUT" />
+        <permission name="android.permission.CAPTURE_VOICE_COMMUNICATION_OUTPUT" />
+        <permission name="android.permission.MODIFY_AUDIO_ROUTING" />
+        <permission name="android.permission.WATCH_APPOPS" />
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+    </privapp-permissions>
+</permissions>

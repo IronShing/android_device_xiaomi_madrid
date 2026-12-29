@@ -84,6 +84,11 @@ endif
 ifneq ($(MADRID_NO_MICONTROL),true)
 PRODUCT_PACKAGES += \
     MiControl
+
+# VoIP call recorder: its switches are in Mi Control, and it records nothing until one is
+# turned on there.
+PRODUCT_PACKAGES += \
+    MadridVoipRecorder
 endif
 
 PRODUCT_COPY_FILES += \

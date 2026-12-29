@@ -1,0 +1,29 @@
+diff --git a/app/src/main/java/org/lineageos/glimpse/viewmodels/IntentsViewModel.kt b/app/src/main/java/org/lineageos/glimpse/viewmodels/IntentsViewModel.kt
+index b529e14..2655a57 100644
+--- a/app/src/main/java/org/lineageos/glimpse/viewmodels/IntentsViewModel.kt
++++ b/app/src/main/java/org/lineageos/glimpse/viewmodels/IntentsViewModel.kt
+@@ -176,7 +176,23 @@ class IntentsViewModel(application: Application) : GlimpseViewModel(application)
+                 null,
+                 Intent.ACTION_MAIN -> ParsedIntent.MainIntent()
+ 
+-                Intent.ACTION_VIEW -> ParsedIntent.ViewIntent(mediaItems.filterIsInstance<Media>())
++                Intent.ACTION_VIEW -> mediaItems.filterIsInstance<Media>().let { medias ->
++                    // A camera's thumbnail (Xiaomi's sends ACTION_VIEW, not ACTION_REVIEW) names
++                    // one photo of the media store. Open its album at that photo, so the earlier
++                    // shots can be swiped to. The fallback Media built for other providers has
++                    // albumUri == uri and keeps the single-item view.
++                    val single = medias.singleOrNull()?.takeIf {
++                        it.uri.authority == MediaStore.AUTHORITY && it.albumUri != it.uri
++                    }
++                    if (single != null) {
++                        ParsedIntent.ReviewIntent(
++                            AlbumViewModel.AlbumRequest(null, single.albumUri, null, null),
++                            single,
++                        )
++                    } else {
++                        ParsedIntent.ViewIntent(medias)
++                    }
++                }
+ 
+                 MediaStore.ACTION_REVIEW -> ParsedIntent.ReviewIntent(
+                     AlbumViewModel.AlbumRequest(

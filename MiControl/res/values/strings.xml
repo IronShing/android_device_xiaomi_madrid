@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Mi Control</string>
     <string name="rear_notifications">Rear screen notifications</string>
+    <string name="tile_privacy">Privacy guard</string>
+    <string name="home_clock_widget_label">Home clock</string>
+    <string name="home_clock_widget_desc">Local time and date, plus your home time zone while you travel</string>
 </resources>

@@ -129,6 +129,8 @@ final class RearScreen {
     private MediaController mMedia;
     private int mBatteryLevel = -1;
     private boolean mCharging;
+    private boolean mBootLogoCleared;
+    private int mWakeRequests;
 
     static void start(Context context) {
         if (sInstance != null) return;
@@ -318,6 +320,39 @@ final class RearScreen {
         refreshMedia();
         rearStateChanged();
         updatePreview();
+        clearBootLogo();
+    }
+
+    /**
+     * The bootloader leaves its logo lit on the back panel, and Android starts with that display
+     * recorded as off, so it never sends the panel an "off": the logo stays, backlight on, until
+     * the first time the back is woken. One wake followed by a sleep, once per start of this
+     * process, puts the panel in the state Android believes it is in. Skipped when the back is
+     * already on, which is the case when this process is restarted while the back is in use.
+     */
+    private void clearBootLogo() {
+        if (mBootLogoCleared || mRear == null) return;
+        mBootLogoCleared = true;
+        if (mRear.getState() == Display.STATE_ON) return;
+        final int id = mRear.getDisplayId();
+        final int wakesBefore = mWakeRequests;
+        try {
+            IPowerManager pm = IPowerManager.Stub.asInterface(ServiceManager.getService(Context.POWER_SERVICE));
+            pm.wakeUpWithDisplayId(SystemClock.uptimeMillis(), PowerManager.WAKE_REASON_APPLICATION,
+                    "MiControl:rear-init", mContext.getOpPackageName(), id);
+            mHandler.postDelayed(() -> {
+                // Leave it alone if something asked for the back in the meantime.
+                if (mWakeRequests != wakesBefore) return;
+                try {
+                    pm.goToSleepWithDisplayId(id, SystemClock.uptimeMillis(),
+                            PowerManager.GO_TO_SLEEP_REASON_APPLICATION, 0);
+                } catch (Exception e) {
+                    Log.w(TAG, "rear init sleep: " + e);
+                }
+            }, 1500);
+        } catch (Exception e) {
+            Log.w(TAG, "rear init wake: " + e);
+        }
     }
 
     private void detach() {
@@ -698,6 +733,7 @@ final class RearScreen {
     private void setRearAwake(boolean awake) {
         if (mRear == null) return;
         if (awake && mCovered) return;
+        if (awake) mWakeRequests++;
         int id = mRear.getDisplayId();
         long now = SystemClock.uptimeMillis();
         try {

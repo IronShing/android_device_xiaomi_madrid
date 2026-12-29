@@ -1,0 +1,12 @@
+diff --git a/org.lineageos.lineageparts.xml b/org.lineageos.lineageparts.xml
+index 23a42a53..5f9c3bda 100644
+--- a/org.lineageos.lineageparts.xml
++++ b/org.lineageos.lineageparts.xml
+@@ -5,6 +5,7 @@
+ -->
+ <permissions>
+     <privapp-permissions package="org.lineageos.lineageparts">
++        <permission name="android.permission.BLUETOOTH_PRIVILEGED"/>
+         <permission name="android.permission.CHANGE_CONFIGURATION"/>
+         <permission name="android.permission.READ_SEARCH_INDEXABLES"/>
+         <permission name="android.permission.WRITE_MEDIA_STORAGE"/>

@@ -1,4 +1,4 @@
-# LineageOS 24.0 device tree: Xiaomi 18 Pro Max (`madrid`)
+# LineageOS 24.0 and Evolution X device tree: Xiaomi 18 Pro Max (`madrid`)
 
 **Status: boots and is in daily-style use on one phone.** Unofficial. Tested on a single unit:
 CN hardware carrying the Global firmware named below. Nothing here is endorsed by LineageOS or Xiaomi.
@@ -10,6 +10,53 @@ CN hardware carrying the Global firmware named below. Nothing here is endorsed b
 | Kernel | stock GKI `6.18.21-android17-5` (Xiaomi's `boot`, not rebuilt, not modified) |
 | Required stock base | HyperOS 4 Global **`OS4.0.5.0.XEOMIXM`**, Android 17 (`CP2A.260605.016`), security patch 2026-10-01 |
 | Target | LineageOS 24.0 (Android 17), release config `cp2a` |
+
+## This branch: Evolution X (`evolution-cnb`)
+This branch adds an **Evolution X** (Android 17, manifest branch `cnb`) product,
+`evolution_madrid`, next to the LineageOS one. The LineageOS release state is the
+[`lineage-24.0`](https://github.com/IronShing/android_device_xiaomi_madrid/tree/lineage-24.0)
+branch; the text below this section still describes that build.
+
+**Status: private test builds only, on one phone. No Evolution X image has been released.**
+Unofficial; not endorsed by Evolution X.
+
+```
+repo init -u https://github.com/Evolution-X/manifest -b cnb --git-lfs
+# add this repository at device/xiaomi/madrid (branch evolution-cnb), then:
+repo sync -c -j8
+bash device/xiaomi/madrid/patches-evolution/apply-patches.sh
+bash device/xiaomi/madrid/scripts/import_stock_configs.sh <stock product dir>
+bash device/xiaomi/madrid/scripts/import_stock_radio.sh   <stock system_ext dir> <stock system dir>
+source build/envsetup.sh
+lunch evolution_madrid-cp2a-user
+export LINEAGE_BUILD=madrid      # lunch sets it only for lineage_* products
+m systemimage systemextimage productimage
+```
+Use `patches-evolution/` on an Evolution X tree and `patches/` on a LineageOS tree, never both.
+The Evolution X patches were made against the `cnb` sources of late December 2026.
+
+Switches (environment variables), in `evolution_madrid.mk`:
+- default: Play Store, GMS Core and the Services Framework only (`gms_core.mk`), the rest AOSP.
+- `MADRID_NOGAPPS=true`: no Google components.
+- `MADRID_MINIMAL=false`: Evolution X's full Google app set.
+- `MADRID_PERSONAL=true`: the owner's variant. It needs a private `vendor/madrid-personal`
+  that is not published, so it does not build from this repository alone.
+
+What `patches-evolution/` adds over the LineageOS set:
+
+| Repo | Change |
+|---|---|
+| `frameworks/base` | per-app privacy guard hooks (camera, microphone, location; "only while touching"); screenshots copied to the clipboard; a clock on the home screen's status area; the lock-screen camera shortcut opens one camera activity instead of a chooser; `config_cameraWarmUpOnLaunch` (off here: the HAL warm-up made the stock camera fail to open from the lock screen); an app in a call keeps the audio mode; no marquee on the Dynamic Bar clipboard chip; `FORCE_STOP_PACKAGES` allowlisted for the launcher |
+| `frameworks/av` | as LineageOS, plus `USAGE_UNKNOWN` in audio policy mixes and loudness/EQ effect handling (for call recording) |
+| `packages/apps/Dialer` | call recording additions, answer on speaker, swipe to call (from the NX809J tree) |
+| `packages/apps/Launcher3` | force stop from the app menu, bottom search, uncapped drawer search (from the NX809J tree) |
+| `packages/inputmethods/LatinIME` | number row, clipboard history and chip, e-mail suggestions, refreshed dictionaries (from the NX809J tree). Swipe typing needs a library that is not in this repository |
+| `packages/apps/Glimpse`, `packages/apps/LineageParts` | a photo opened from the camera thumbnail opens its album, so earlier shots can be swiped to; a `BLUETOOTH_PRIVILEGED` allowlist line |
+| `vendor/lineage` | prebuilt-kernel defaults, `EVO_VERSION_SUFFIX` honoured in the version string, `TARGET_EXCLUDES_CAMELOT` |
+
+New in the tree itself: `VoipRecorder/` (records app calls on the user's choice, on the device
+only) and Mi Control's Display and Privacy pages, camera offline switch, one-time-code copy and
+home clock.
 
 ## Approach
 Xiaomi has not published kernel source for madrid, and LineageOS has no CAF support for the `art`
